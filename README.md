@@ -2,17 +2,22 @@
 
 CS G525 Advanced Computer Networks, BITS Pilani, Sem I 2026–27 · Team 9 · Track C (systems)
 
-A layer‑4 load balancer written from scratch in Go, and a test bed to measure it. We compare six
-ways of picking a backend:
+A layer‑4 load balancer written from scratch in Go, and a test bed to measure it. We compare eleven
+ways of picking a backend, in three families:
 
 | Policy | Idea |
 |---|---|
 | `roundrobin` | next backend in turn, ignores the client |
-| `hash` | `hash(client IP) mod N`; sticky, but almost every client moves when N changes |
 | `leastloaded` | backend with the fewest open connections |
+| `p2c` | the less loaded of two random backends |
+| `latency` | two random backends; lower latency × open connections wins (as in Finagle/Linkerd) |
+| `hash` | `hash(client IP) mod N`; sticky, but almost every client moves when N changes |
 | `consistent` | hash ring with 100 virtual nodes per backend; only the failed backend's clients move |
+| `maglev` | Maglev lookup table (Eisenbud et al., 2016), 65,537 slots |
 | `bounded` | consistent hashing with bounded loads (Mirrokni et al., 2018): sticky, but no backend above (1+ε)× the average |
 | `sticky` | **ours**: bounded loads checked against a smoothed load signal, with a memory of where each client went |
+| `sticky2c` | **ours**: sticky, spilling to the less loaded of two candidates |
+| `stickylat` | **ours**: sticky 2‑choice with each backend's load weighted by its relative latency |
 
 under Zipf‑skewed traffic, backend churn and a gray failure (a backend that slows down but stays healthy), and report tail latency (p50/p95/p99), load fairness
 (Jain's index), cache hit rate, failed requests per churn event and the fraction of clients remapped
@@ -68,9 +73,14 @@ LB_POLICY=hash docker compose up --build    # Ctrl-C to stop; docker compose dow
 ## Experiments
 
 ```sh
-scripts/run_sweep.sh results/sweep          # 5 policies x 3 skews x 3 churn levels x 3 trials
-python3 analysis/plot_sweep.py results/sweep figures
+TRIALS=5 scripts/run_sweep.sh results/sweep # policies x 3 skews x 3 churn levels x trials
+scripts/analyze_all.sh                      # every table and figure, and report/numbers.tex
 ```
+
+Beyond the main sweep: `run_extensions.sh` (gray failure, bounded ε, regions, pool of 10, ablation),
+`run_load.sh` (offered load 1,200 → 4,800 req/s), `run_night.sh` (5‑minute runs, heavy hitter, newer
+policies) and `run_autoscale.sh`, which starts the pool at 2 of 10 backends and lets a target‑tracking
+autoscaler (`scripts/autoscale.py`) add and remove backends during the run.
 
 The sweep uses `configs/sweep.yaml`: region delay and loss off (so the LB is the only thing that
 changes), 4 × 300 req/s, 60/20/20 TCP/UDP/HTTP, 5 backends with 2 workers and a 24‑client cache.
@@ -87,19 +97,36 @@ cmd/
   switch/       region switch: delay, jitter, loss, PROXY line
   trafficgen/   load generator
 internal/
-  balancer/     backend pool and the five policies (+ tests)
+  balancer/     backend pool and the eleven policies (+ tests and benchmarks)
   config/       YAML config shared by all four programs
   proxyline/    PROXY protocol v1 parsing and a listener wrapper
   zipf/         Zipf sampler that also works for alpha <= 1
-configs/        demo.yaml (regions on) and sweep.yaml (regions off)
-scripts/        run_experiment.sh, run_sweep.sh
-analysis/       analyze_run.py (per run), plot_sweep.py (tables and figures)
-docs/           original harness design notes and diagrams
-docs/team/      team PDFs: learning guide, results log, presenter guide, test plan, checkpoint, bug log
+configs/        demo.yaml (regions on), sweep.yaml (regions off), sweep10.yaml (10 backends)
+scripts/        run_experiment.sh (one run), run_sweep.sh, the extension and load scripts, autoscale,
+                analyze_all.sh (regenerates every figure and table)
+analysis/       per-run analysis, sweep plots, statistics, queueing model, churn cost, gray failure,
+                detection and dead-backend checks, load sweep, autoscaling, report numbers
+figures/        generated tables (CSV) and figures
+docs/design/    original harness design notes and diagrams (Review I)
+docs/team/      team PDFs (learning guide, results log, presenter guide, study pack, requirements
+                check, …) and FINAL_STUDY.md, the one-file study guide for the review
 report/         final report (SIGCOMM'27 LaTeX template; build with tectonic or latexmk)
 presentation/   final review deck
 results/        run output (not committed)
 ```
+
+## Main results (α = 1.0, means over trials)
+
+- Keeping clients on the same backend beats perfect balance: 4–7× lower p99 and about 3× the capacity
+  of round robin, because backends keep per-client state warm.
+- One failure in five moves ~77 % of clients under mod‑N hashing and ~18 % under consistent hashing or
+  Maglev, as predicted from our own hash function; the LB notices a dead backend in ~230 ms and
+  afterwards sends it nothing (1 failure in 5.4 M requests).
+- A backend that slows down but stays healthy makes round robin lose 20 % of all requests; load‑aware
+  policies route around it, and our latency‑aware sticky policy best of all.
+- Our sticky policy moves almost no clients back when a failed backend returns (consistent hashing ~20 %),
+  but every policy that moves warm clients under load breaks earlier: a moved client is a cache miss,
+  which makes the next backend busier.
 
 ## Team
 
