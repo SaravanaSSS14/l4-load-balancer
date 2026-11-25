@@ -35,6 +35,8 @@ COMPARISONS = [
     ("sticky", "consistent", "remap_on_up", True, "churn"),
     ("latency", "leastloaded", "p99_ms", True, "all"),
     ("sticky2c", "sticky", "p99_ms", True, "all"),
+    ("maglev", "consistent", "jain_mean", False, "all"),
+    ("maglev", "consistent", "remap_on_down", True, "churn"),
 ]
 
 

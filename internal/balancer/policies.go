@@ -29,6 +29,8 @@ func New(name string, virtualNodes int, epsilon float64, maxAge time.Duration) (
 		return &TwoChoices{}, nil
 	case "latency":
 		return &LatencyTwoChoices{}, nil
+	case "maglev":
+		return &Maglev{size: 65537}, nil
 	case "consistent", "ch":
 		return &Consistent{vnodes: virtualNodes}, nil
 	case "bounded":
@@ -114,6 +116,59 @@ func (p *LeastLoaded) Pick(string) *Backend {
 		}
 	}
 	return best
+}
+
+// Maglev is the lookup table from Google's Maglev load balancer (Eisenbud
+// et al., NSDI 2016). Each backend gets its own pseudo-random permutation of
+// the table's slots (from an offset and a step derived from its name); the
+// backends then take turns claiming their next free preferred slot until the
+// table is full. Every backend ends up with almost exactly size/N slots, so
+// load is spread far more evenly than on a ring with a few virtual nodes,
+// and when a backend leaves, most slots keep their owner. A client is looked
+// up at table[hash(client) mod size].
+type Maglev struct {
+	size  int // a prime, much larger than the number of backends
+	table []*Backend
+}
+
+func (p *Maglev) Name() string { return "maglev" }
+
+func (p *Maglev) Rebuild(healthy []*Backend) {
+	m := uint64(p.size)
+	n := len(healthy)
+	if n == 0 {
+		p.table = nil
+		return
+	}
+	offset := make([]uint64, n)
+	skip := make([]uint64, n)
+	next := make([]uint64, n)
+	for i, b := range healthy {
+		offset[i] = hash64(b.ID+"#offset") % m
+		skip[i] = hash64(b.ID+"#skip")%(m-1) + 1
+	}
+	table := make([]*Backend, p.size)
+	filled := 0
+	for filled < p.size {
+		for i, b := range healthy {
+			c := (offset[i] + next[i]*skip[i]) % m
+			for table[c] != nil {
+				next[i]++
+				c = (offset[i] + next[i]*skip[i]) % m
+			}
+			table[c] = b
+			next[i]++
+			filled++
+			if filled == p.size {
+				break
+			}
+		}
+	}
+	p.table = table
+}
+
+func (p *Maglev) Pick(clientIP string) *Backend {
+	return p.table[hash64(clientIP)%uint64(len(p.table))]
 }
 
 // spill is sticky2c's way out of an overloaded home backend. Walking on

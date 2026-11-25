@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The overnight runs, most valuable first, with a hard stop. Resumable.
-#   0. the two newest policies (sticky2c, latency) over the grid (2 trials),
+#   0. the three newest policies (sticky2c, latency, maglev) over the grid (2 trials),
 #      the gray failure (3 trials) and the load sweep up to 3,600 req/s
 #   1. trials 4-5 of the main sweep (the 5 trials the proposal promised)
 #   2. heavy hitter: one client sends 30 % of all traffic (alpha 1.0)
@@ -10,7 +10,7 @@
 # (Load beyond 4,800 req/s is left out: at that point the test bed itself,
 # not the backends, uses most of the 16 cores, so it would measure the
 # laptop rather than the policies.)
-# DEADLINE (HH:MM, default 01:40): no new run starts after it.
+# DEADLINE (HH:MM, default 02:00): no new run starts after it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -19,7 +19,7 @@ export PYTHON="$python"
 duration=${DURATION:-45s}
 all="roundrobin hash leastloaded p2c consistent bounded sticky"
 
-deadline=$(date -d "${DEADLINE:-01:40}" +%s)
+deadline=$(date -d "${DEADLINE:-02:00}" +%s)
 [ "$deadline" -lt "$(date +%s)" ] && deadline=$((deadline + 86400))
 export DEADLINE_EPOCH=$deadline
 in_time() { [ "$(date +%s)" -lt "$DEADLINE_EPOCH" ] || { echo "$(date +%H:%M:%S) deadline reached"; exit 0; }; }
@@ -45,9 +45,9 @@ config() { # config <base> <policy> <alpha> <trial> <duration> [heavy_share]
 docker compose build > /dev/null
 
 # 0. the two newest policies
-POLICIES="sticky2c latency" TRIALS=2 scripts/run_sweep.sh results/sweep
+POLICIES="sticky2c latency maglev" TRIALS=2 scripts/run_sweep.sh results/sweep
 for t in 1 2 3; do
-	for p in sticky2c latency; do
+	for p in sticky2c latency maglev; do
 		dir=results/ext_gray/${p}_t$t
 		[ -f "$dir/summary.json" ] && continue
 		mkdir -p "$dir"
@@ -56,7 +56,7 @@ for t in 1 2 3; do
 	done
 done
 in_time
-POLICIES="sticky2c latency" RATES="300 450 600 900" TRIALS=2 scripts/run_load.sh
+POLICIES="sticky2c latency maglev" RATES="300 450 600 900" TRIALS=2 scripts/run_load.sh
 
 # 1. five trials everywhere
 TRIALS=5 scripts/run_sweep.sh results/sweep

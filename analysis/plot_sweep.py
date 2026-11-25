@@ -38,6 +38,7 @@ LABELS = {
     "sticky": "Sticky bounded",
     "sticky2c": "Sticky 2-choice",
     "latency": "Latency P2C",
+    "maglev": "Maglev",
 }
 # Fixed categorical order, one colour per policy everywhere. Markers and
 # hatches carry identity too, so the figures survive grayscale printing.
@@ -51,9 +52,10 @@ COLORS = {
     "p2c": "#6250d6",
     "latency": "#e34948",
     "sticky2c": "#0ca30c",
+    "maglev": "#1c5cab",
 }
-MARKERS = {"roundrobin": "o", "hash": "s", "leastloaded": "^", "consistent": "D", "bounded": "v", "sticky": "P", "p2c": "X", "latency": "*", "sticky2c": "h"}
-HATCHES = {"roundrobin": "", "hash": "////", "leastloaded": "....", "consistent": "\\\\\\\\", "bounded": "xx", "sticky": "++", "p2c": "oo", "latency": "--", "sticky2c": "||"}
+MARKERS = {"roundrobin": "o", "hash": "s", "leastloaded": "^", "consistent": "D", "bounded": "v", "sticky": "P", "p2c": "X", "latency": "*", "sticky2c": "h", "maglev": "d"}
+HATCHES = {"roundrobin": "", "hash": "////", "leastloaded": "....", "consistent": "\\\\\\\\", "bounded": "xx", "sticky": "++", "p2c": "oo", "latency": "--", "sticky2c": "||", "maglev": "\\\\.."}
 CHURN_LABELS = {0: "no churn", 15: "every 15 s", 5: "every 5 s"}
 
 INK = "#0b0b0b"

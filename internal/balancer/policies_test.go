@@ -41,7 +41,7 @@ func TestRoundRobinIsEven(t *testing.T) {
 }
 
 func TestHashPoliciesAreSticky(t *testing.T) {
-	for _, name := range []string{"hash", "consistent", "bounded", "sticky"} {
+	for _, name := range []string{"hash", "consistent", "bounded", "sticky", "maglev"} {
 		p := makePool(t, name, 5)
 		for _, ip := range clients(100) {
 			first := p.Pick(ip)
@@ -94,7 +94,7 @@ func TestLeastLoadedPicksIdleBackend(t *testing.T) {
 }
 
 func TestDownBackendIsNeverPicked(t *testing.T) {
-	for _, name := range []string{"roundrobin", "hash", "leastloaded", "p2c", "latency", "consistent", "bounded", "sticky", "sticky2c"} {
+	for _, name := range []string{"roundrobin", "hash", "leastloaded", "p2c", "latency", "consistent", "bounded", "sticky", "sticky2c", "maglev"} {
 		p := makePool(t, name, 4)
 		dead := p.Backends()[1]
 		p.SetUp(dead, false)
@@ -272,5 +272,36 @@ func TestLatencyAvoidsSlowBackend(t *testing.T) {
 		if p.Pick("") == slow {
 			t.Fatal("latency policy picked the slow backend of two")
 		}
+	}
+}
+
+// Maglev: every backend owns almost exactly size/N slots, and removing one
+// of five moves about a fifth of clients, like consistent hashing.
+func TestMaglevBalanceAndDisruption(t *testing.T) {
+	p := makePool(t, "maglev", 5)
+	m := p.Policy().(*Maglev)
+	owned := map[*Backend]int{}
+	for _, b := range m.table {
+		owned[b]++
+	}
+	for b, c := range owned {
+		if d := c - m.size/5; d < -2 || d > 2 {
+			t.Fatalf("%s owns %d of %d slots, want %d +- 2", b.ID, c, m.size, m.size/5)
+		}
+	}
+	ips := clients(2000)
+	before := map[string]string{}
+	for _, ip := range ips {
+		before[ip] = p.Pick(ip).ID
+	}
+	p.SetUp(p.Backends()[2], false)
+	moved := 0
+	for _, ip := range ips {
+		if p.Pick(ip).ID != before[ip] {
+			moved++
+		}
+	}
+	if f := float64(moved) / float64(len(ips)); f < 0.15 || f > 0.30 {
+		t.Fatalf("maglev moved %.2f of clients on one failure, want about 0.2", f)
 	}
 }
