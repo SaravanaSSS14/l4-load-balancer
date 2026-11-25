@@ -4,6 +4,13 @@ Unless stated otherwise, numbers are means over \nTrials trials at $\alpha = 1.0
 runs and \nRequests\,M measured requests. Paired comparisons use runs that share skew, churn level and seed, so
 the two policies saw identical traffic, and a Wilcoxon signed-rank test.
 
+\paragraph{Reproduced and new.} Some of what follows reproduces known results in our own system: consistent hashing
+moving about $1/N$ of clients against $(N-1)/N$ for hash-mod-$N$~\cite{karger1997consistent}, load-aware dispatch
+beating independent queues, bounded loads trading balance for affinity through $\varepsilon$~\cite{mirrokni2018bounded},
+and Maglev's table being more even than a ring~\cite{eisenbud2016maglev}. Everything else is newly generated: the
+side-by-side measurement under skew, churn, gray failure and load with a per-client state model, the misfiring of
+bounded loads with short connections, our three variants, and the spill feedback loop at high load.
+
 \subsection{Balance or affinity}
 \label{sec:tradeoff}
 

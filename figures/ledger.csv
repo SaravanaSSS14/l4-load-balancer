@@ -1,9 +1,9 @@
 block,runs,requests,failed
-Main sweep (policy x skew x churn),231,11952322,907
+Main sweep (policy x skew x churn),324,16732892,1239
 Gray failure,30,1553308,23126
 Bounded epsilon sweep,10,517670,0
 Regions on (WAN delay/loss),6,310620,1092
 Ablation of sticky,16,828277,33
 "10 backends, churn 5 s",12,621205,43
 Load sweep,94,10641921,3471927
-Total,399,26425323,3497128
+Total,492,31205893,3497460
