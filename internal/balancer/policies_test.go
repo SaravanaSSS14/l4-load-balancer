@@ -334,3 +334,24 @@ func TestStickyLatShedsSlowBackend(t *testing.T) {
 		t.Fatalf("%d of %d clients of the slow backend moved away", moved, homed)
 	}
 }
+
+// sticky-neither: no smoothing and no memory, so a momentary burst moves the
+// client and nothing pins it to its new backend afterwards.
+func TestStickyNeither(t *testing.T) {
+	p := makePool(t, "sticky-neither", 5)
+	ip := clients(1)[0]
+	home := p.Pick(ip)
+	for i := 0; i < 3; i++ {
+		home.Acquire()
+	}
+	moved := p.Pick(ip)
+	if moved == home {
+		t.Fatal("sticky-neither should react to the instantaneous count")
+	}
+	for i := 0; i < 3; i++ {
+		home.Release()
+	}
+	if p.Pick(ip) != home {
+		t.Fatal("sticky-neither has no memory: the client should go straight back home")
+	}
+}
