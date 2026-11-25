@@ -25,9 +25,6 @@ WARMUP_MS = 2000
 P99_SLO = 100
 FAIL_SLO = 0.01
 ORDER = ["roundrobin", "hash", "leastloaded", "p2c", "consistent", "bounded", "sticky"]
-LABELS = dict(LABELS, p2c="P2C")
-COLORS = dict(COLORS, p2c="#6250d6")
-MARKERS = dict(MARKERS, p2c="X")
 
 
 def one(d):

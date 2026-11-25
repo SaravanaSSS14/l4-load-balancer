@@ -27,11 +27,12 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
-POLICIES = ["roundrobin", "hash", "leastloaded", "consistent", "bounded", "sticky"]
+POLICIES = ["roundrobin", "hash", "leastloaded", "p2c", "consistent", "bounded", "sticky"]
 LABELS = {
     "roundrobin": "Round robin",
     "hash": "Mod-N hash",
     "leastloaded": "Least-loaded",
+    "p2c": "P2C",
     "consistent": "Consistent",
     "bounded": "Bounded CH",
     "sticky": "Sticky bounded",
@@ -45,9 +46,10 @@ COLORS = {
     "consistent": "#eda100",
     "bounded": "#e87ba4",
     "sticky": "#008300",
+    "p2c": "#6250d6",
 }
-MARKERS = {"roundrobin": "o", "hash": "s", "leastloaded": "^", "consistent": "D", "bounded": "v", "sticky": "P"}
-HATCHES = {"roundrobin": "", "hash": "////", "leastloaded": "....", "consistent": "\\\\\\\\", "bounded": "xx", "sticky": "++"}
+MARKERS = {"roundrobin": "o", "hash": "s", "leastloaded": "^", "consistent": "D", "bounded": "v", "sticky": "P", "p2c": "X"}
+HATCHES = {"roundrobin": "", "hash": "////", "leastloaded": "....", "consistent": "\\\\\\\\", "bounded": "xx", "sticky": "++", "p2c": "oo"}
 CHURN_LABELS = {0: "no churn", 15: "every 15 s", 5: "every 5 s"}
 
 INK = "#0b0b0b"
