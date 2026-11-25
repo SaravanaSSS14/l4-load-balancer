@@ -1,0 +1,4 @@
+policy,capacity_req_s
+consistent,3600
+sticky,2400
+stickydamp,3600

@@ -82,6 +82,10 @@ Beyond the main sweep: `run_extensions.sh` (gray failure, bounded ε, regions, p
 policies) and `run_autoscale.sh`, which starts the pool at 2 of 10 backends and lets a target‑tracking
 autoscaler (`scripts/autoscale.py`) add and remove backends during the run.
 
+Extensions after the freeze live apart from the frozen numbers (`results/ext2_*`, `figures/ext2/`):
+`scripts/analyze_ext2.sh` runs per-client fairness, a learned gray-failure detector (scikit-learn,
+trained on our labelled fault injections) and the comparison for `stickydamp`, sticky with a spill budget.
+
 The sweep uses `configs/sweep.yaml`: region delay and loss off (so the LB is the only thing that
 changes), 4 × 300 req/s, 60/20/20 TCP/UDP/HTTP, 5 backends with 2 workers and a 24‑client cache.
 It edits the policy, `zipf_alpha` (0.6, 1.0, 1.4), the seed and the duration per run; churn is

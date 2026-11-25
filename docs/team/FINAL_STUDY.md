@@ -248,3 +248,12 @@ Expect: tests `ok`; LB log `backend-2 is down (4 healthy)` about every 5 s; anal
 - Deck: `presentation/` · Report (SIGCOMM'27 format, 7 pages): `report/paper.pdf` · All numbers: `figures/*.csv`
 - Deeper reading: `docs/team/03_Learning_Guide.pdf` (concepts, flowcharts §0.5–0.6), `06_Results_Log.pdf` (every run block), `07_Final_Review_Brief.pdf` (viva Q1–45), `09_Study_Pack.pdf`, `10_Requirements_Check.pdf` (requirement → evidence)
 - Raw data: GitHub release `data-2026-11-25` (results archive)
+
+## 17. Extensions after the freeze (know them, present only if asked)
+
+Kept apart from the frozen numbers; backup slides at the end of the deck. Why each: Learning Guide §10 (each follows from one of our results, is a small additive change, ran overnight).
+
+- **Slow servers at 2× and 8×.** Result 3 holds at every severity: round robin loses 20 %; consistent hashing never sheds and hits **816 ms at 8×**; sticky stays at **19 ms**, latency‑aware 16 ms.
+- **ML: a learned gray‑failure detector.** From LB‑visible signals (connection times, traffic share, relative to other backends), trained on our labelled fault injections: **33/33 runs** caught on an unseen policy within ~1 s vs **23/33** for a fixed 2× threshold; catches 8×, only 3/6 at 2× (needs data of that severity). Why not an LLM or learned routing: too slow / too much training.
+- **Per‑client fairness.** Hashing makes clients less equal (worst/median p99 up to 2.4×) but the slowest hashing client (≤ 19 ms) still beats round robin's median client (50 ms).
+- **Damped spilling (`stickydamp`).** With a spill budget (at most 1 client shed per backend per 100 ms), sticky holds **3,600 req/s** like consistent hashing (plain sticky 2,400): at that load 100 % hits and p99 **27 ms** vs 316 ms. It keeps ~0 % move‑back and slow‑server shedding. The feedback loop was the cause; damping breaks it. Cost: ~2 ms more at normal load.

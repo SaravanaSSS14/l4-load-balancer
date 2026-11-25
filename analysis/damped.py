@@ -35,7 +35,8 @@ def load_rows(results):
             rate = int(d.name.split("_")[0][1:])
             if rate > 900:
                 continue
-            rows.append({"policy": p, "offered": rate * 4, "trial": int(d.name.rsplit("_t", 1)[1]), **one(d)})
+            # the nominal load, not the measured one, so trials line up
+            rows.append({**one(d), "policy": p, "offered": rate * 4, "trial": int(d.name.rsplit("_t", 1)[1])})
     return pd.DataFrame(rows)
 
 
