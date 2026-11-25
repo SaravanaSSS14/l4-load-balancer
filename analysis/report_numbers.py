@@ -17,7 +17,8 @@ import pandas as pd
 
 MISSING = r"\textbf{??}"
 SHORT = {"roundrobin": "RR", "hash": "Hash", "leastloaded": "LL", "p2c": "PtwoC",
-         "consistent": "CH", "bounded": "BCH", "sticky": "SB"}
+         "consistent": "CH", "bounded": "BCH", "sticky": "SB", "sticky2c": "SBtwo", "stickylat": "SBlat",
+         "maglev": "MG"}
 
 
 def summaries(sweep):

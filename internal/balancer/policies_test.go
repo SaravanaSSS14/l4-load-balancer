@@ -41,7 +41,7 @@ func TestRoundRobinIsEven(t *testing.T) {
 }
 
 func TestHashPoliciesAreSticky(t *testing.T) {
-	for _, name := range []string{"hash", "consistent", "bounded", "sticky", "maglev"} {
+	for _, name := range []string{"hash", "consistent", "bounded", "sticky", "maglev", "stickylat"} {
 		p := makePool(t, name, 5)
 		for _, ip := range clients(100) {
 			first := p.Pick(ip)
@@ -94,7 +94,7 @@ func TestLeastLoadedPicksIdleBackend(t *testing.T) {
 }
 
 func TestDownBackendIsNeverPicked(t *testing.T) {
-	for _, name := range []string{"roundrobin", "hash", "leastloaded", "p2c", "latency", "consistent", "bounded", "sticky", "sticky2c", "maglev"} {
+	for _, name := range []string{"roundrobin", "hash", "leastloaded", "p2c", "latency", "consistent", "bounded", "sticky", "sticky2c", "stickylat", "maglev"} {
 		p := makePool(t, name, 4)
 		dead := p.Backends()[1]
 		p.SetUp(dead, false)
@@ -303,5 +303,34 @@ func TestMaglevBalanceAndDisruption(t *testing.T) {
 	}
 	if f := float64(moved) / float64(len(ips)); f < 0.15 || f > 0.30 {
 		t.Fatalf("maglev moved %.2f of clients on one failure, want about 0.2", f)
+	}
+}
+
+// stickylat: a backend whose connection count looks normal but which answers
+// much more slowly than the others counts as overloaded and sheds clients.
+func TestStickyLatShedsSlowBackend(t *testing.T) {
+	plain := makePool(t, "sticky", 5)
+	p := makePool(t, "stickylat", 5)
+	slow := p.Backends()[0]
+	for _, b := range p.Backends() {
+		b.setLoad(1)
+		b.Observe(2 * time.Millisecond)
+	}
+	slow.lat.Store(0)
+	slow.Observe(40 * time.Millisecond)
+	for _, b := range plain.Backends() {
+		b.setLoad(1)
+	}
+	moved, homed := 0, 0
+	for _, ip := range clients(400) {
+		if plain.Pick(ip) == plain.Backends()[0] {
+			homed++
+			if p.Pick(ip) != slow {
+				moved++
+			}
+		}
+	}
+	if homed == 0 || moved != homed {
+		t.Fatalf("%d of %d clients of the slow backend moved away", moved, homed)
 	}
 }

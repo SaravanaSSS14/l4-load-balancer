@@ -38,7 +38,7 @@ func New(name string, virtualNodes int, epsilon float64, maxAge time.Duration) (
 			epsilon = 0.25
 		}
 		return &Bounded{Consistent: Consistent{vnodes: virtualNodes}, eps: epsilon}, nil
-	case "sticky", "sticky-nosmooth", "sticky-nomemory", "sticky-neither", "sticky2c":
+	case "sticky", "sticky-nosmooth", "sticky-nomemory", "sticky-neither", "sticky2c", "stickylat":
 		// The three suffixed names switch off one or both of sticky's
 		// changes; they exist only for the ablation experiment.
 		if epsilon <= 0 {
@@ -49,9 +49,10 @@ func New(name string, virtualNodes int, epsilon float64, maxAge time.Duration) (
 		}
 		return &Sticky{Consistent: Consistent{vnodes: virtualNodes}, eps: epsilon, maxAge: maxAge,
 			table: map[string]stickyEntry{}, name: name,
-			smooth:    name == "sticky" || name == "sticky-nomemory" || name == "sticky2c",
-			memory:    name == "sticky" || name == "sticky-nosmooth" || name == "sticky2c",
-			twoChoice: name == "sticky2c"}, nil
+			smooth:    name == "sticky" || name == "sticky-nomemory" || name == "sticky2c" || name == "stickylat",
+			memory:    name == "sticky" || name == "sticky-nosmooth" || name == "sticky2c" || name == "stickylat",
+			twoChoice: name == "sticky2c" || name == "stickylat",
+			slowAware: name == "stickylat"}, nil
 	}
 	return nil, fmt.Errorf("unknown policy %q", name)
 }
@@ -375,6 +376,11 @@ type Sticky struct {
 	smooth    bool // check the cap against Load() rather than Active()
 	memory    bool // remember where each client went
 	twoChoice bool // spill to the less loaded of two candidates, not the next on the ring
+	slowAware bool // weight each backend's load by how slow it is compared with the others
+
+	// set at the start of each Pick when slowAware: average connection time
+	// over the healthy backends that have any
+	avgLat float64
 }
 
 type stickyEntry struct {
@@ -385,10 +391,34 @@ type stickyEntry struct {
 func (p *Sticky) Name() string { return p.name }
 
 func (p *Sticky) load(b *Backend) float64 {
+	l := float64(b.Active())
 	if p.smooth {
-		return b.Load()
+		l = b.Load()
 	}
-	return float64(b.Active())
+	// stickylat: a backend that answers 4x slower than average counts as
+	// carrying 4x its load, so a slow-but-healthy backend goes over the cap
+	// and sheds clients even though its connection count looks normal.
+	if p.slowAware && p.avgLat > 0 {
+		if lat := b.Latency(); lat > 0 {
+			l *= lat / p.avgLat
+		}
+	}
+	return l
+}
+
+func (p *Sticky) averageLatency() float64 {
+	var sum float64
+	n := 0
+	for _, b := range p.healthy {
+		if lat := b.Latency(); lat > 0 {
+			sum += lat
+			n++
+		}
+	}
+	if n == 0 {
+		return 0
+	}
+	return sum / float64(n)
 }
 
 func (p *Sticky) Rebuild(healthy []*Backend) {
@@ -408,11 +438,14 @@ func (p *Sticky) limit() float64 {
 }
 
 func (p *Sticky) Pick(clientIP string) *Backend {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.slowAware {
+		p.avgLat = p.averageLatency()
+	}
 	limit := p.limit()
 	now := time.Now()
 
-	p.mu.Lock()
-	defer p.mu.Unlock()
 	if e, ok := p.table[clientIP]; p.memory && ok && e.b.Up() && now.Sub(e.since) < p.maxAge && p.load(e.b) < limit {
 		return e.b
 	}

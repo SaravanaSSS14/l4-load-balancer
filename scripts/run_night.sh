@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The overnight runs, most valuable first, with a hard stop. Resumable.
-#   0. the three newest policies (sticky2c, latency, maglev) over the grid (2 trials),
+#   0. the three newest policies (sticky2c, stickylat, maglev) over the grid (2 trials),
 #      the gray failure (3 trials) and the load sweep up to 3,600 req/s
 #   1. trials 4-5 of the main sweep (the 5 trials the proposal promised;
 #      roughly halves every confidence interval)
@@ -46,9 +46,9 @@ config() { # config <base> <policy> <alpha> <trial> <duration> [heavy_share]
 docker compose build > /dev/null
 
 # 0. the two newest policies
-POLICIES="sticky2c latency maglev" TRIALS=2 scripts/run_sweep.sh results/sweep
+POLICIES="sticky2c stickylat maglev" TRIALS=2 scripts/run_sweep.sh results/sweep
 for t in 1 2 3; do
-	for p in sticky2c latency maglev; do
+	for p in sticky2c stickylat maglev; do
 		dir=results/ext_gray/${p}_t$t
 		[ -f "$dir/summary.json" ] && continue
 		mkdir -p "$dir"
@@ -57,7 +57,7 @@ for t in 1 2 3; do
 	done
 done
 in_time
-POLICIES="sticky2c latency maglev" RATES="300 450 600 900" TRIALS=2 scripts/run_load.sh
+POLICIES="sticky2c stickylat maglev" RATES="300 450 600 900" TRIALS=2 scripts/run_load.sh
 
 # 1. five trials everywhere
 TRIALS=5 scripts/run_sweep.sh results/sweep
