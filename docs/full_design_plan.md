@@ -10,7 +10,7 @@
 **Owner:** Stream B — Workload & Stress Harness (Nahush Kashyap M A)
 **Scope of this milestone:** set up the emulation environment and build (1) a Go traffic generator that sends Zipf-keyed TCP / UDP / HTTP traffic from many real source IPs in several "regions", and (2) a Go userspace "switch" that adds per-region latency, jitter and packet loss before handing traffic on. A temporary **echo-sink** stands in for the load balancer and confirms what arrives. The real LB (Stream A) will later replace the sink and need no changes on the generator side.
 
-> This document is meant to be handed to AI coding agents. Every task in [§9 Agent Task Breakdown](#9-agent-task-breakdown) is self-contained and lists its files, interfaces and acceptance criteria.
+> Every task in [§9 Task Breakdown](#9-task-breakdown) is self-contained and lists its files, interfaces and acceptance criteria.
 
 ---
 
@@ -658,9 +658,9 @@ make down
 
 ---
 
-## 9. Agent Task Breakdown
+## 9. Task Breakdown
 
-Tasks are ordered by dependency. Tasks on the same line can run in parallel. **Conventions for all agents:** Go 1.22 language level, `gofmt` + `go vet` clean, no dependencies other than `yaml.v3`, `context.Context` for cancellation everywhere, no package-level mutable state, `log/slog` for logs, table-driven tests, `-race` clean.
+Tasks are ordered by dependency. Tasks on the same line can run in parallel. **Conventions for all tasks:** Go 1.22 language level, `gofmt` + `go vet` clean, no dependencies other than `yaml.v3`, `context.Context` for cancellation everywhere, no package-level mutable state, `log/slog` for logs, table-driven tests, `-race` clean.
 
 | # | Task | Files | Depends on | Acceptance criteria |
 |---|---|---|---|---|

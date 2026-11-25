@@ -173,7 +173,7 @@ docker compose up --build --abort-on-container-exit   # gen exits after 60 s and
 - `seen_ip == client_ip` for every `ok` row in `gen.csv`.
 - Isolation: `docker compose exec trafficgen nc -zv -w2 10.20.0.10 9000` **fails** (no path that bypasses the switch).
 
-## Agent Task Breakdown
+## Task Breakdown
 
 | # | Task | Depends | Done when |
 |---|---|---|---|
