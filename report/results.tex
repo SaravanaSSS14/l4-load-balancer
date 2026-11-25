@@ -92,10 +92,15 @@ as the highest load with p99 under 100\,ms and under 1\% failed requests, \pRR s
 client-oblivious policies collapse just above our normal load: every request is a likely cache miss, so the
 backends saturate, queues grow and requests time out. Keeping clients warm roughly triples capacity.
 
-\pSB breaks earlier than \pCH. Once load is high enough for its cap to bind, every spilled client of a hot backend
-walks clockwise to the \emph{same} neighbour before the 100\,ms average reflects the move, overloading it in turn:
-we traded the noise of instantaneous counts for the staleness of an average, a herding effect familiar from the
-load-balancing literature. This finding motivated \pSBtwo (\S\ref{sec:ext}).
+Our sticky variants break earlier: \pSB and \pSBtwo at \capSB requests per second and \pSBlat at \capSBlat,
+against \capCH for \pCH and \capMG for \pMG. Their cache hit rates explain why. At 3{,}600 requests per second the
+policies that never move a client keep \hitLoadCH of requests warm, while \pSB falls to \hitLoadSB, \pSBtwo to
+\hitLoadSBtwo and \pSBlat to \hitLoadSBlat, each exactly where its tail latency breaks. Under load the cap moves
+some clients; a moved client is a cache miss on its new backend, roughly eight times as expensive; that backend
+becomes busier and moves clients in turn. Balancing by moving warm clients creates the load it is trying to shed.
+We first suspected \emph{herding} of spilled clients onto one ring neighbour and built \pSBtwo to spread them;
+that it did not help (p99 \pnnLoadSBtwo\,ms against \pnnLoadSB\,ms) is what pointed to the feedback loop.
+Weighting load by latency (\pSBlat) amplifies it, because the misses themselves raise latency.
 
 The balancer's own CPU cost is about \cpuHash\% of a core per 1{,}000 requests per second, nearly the same for every
 policy: forwarding connections dominates and the routing decision itself is negligible. Above about 4{,}000 requests

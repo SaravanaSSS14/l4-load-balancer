@@ -4,9 +4,10 @@
 Smoothing removes the spurious spills of \pBCH: at $\alpha=1.4$ \pSB keeps \hitHiSB of requests warm against
 \hitHiBCH for \pBCH, and its p99 is \pnnHiSB\,ms against \pnnHiBCH\,ms. The placement memory removes the move-back
 after a recovery: when a failed backend returns, \pCH moves \remapUpCH of clients back onto a cold backend and \pHash
-\remapUpHash, while \pSB moves \remapUpSB (\winsSBCHUp paired runs, $p=\pvalSBCHUp$). Under churn \pSB has the lowest
-p99 of all policies in every skew and churn setting (\pnnChurnSB\,ms at $\alpha=1.0$ with churn every 5\,s,
-against \pnnChurnCH\,ms for \pCH). Its limit is equally clear: at our
+\remapUpHash, while \pSB moves \remapUpSB (\winsSBCHUp paired runs, $p=\pvalSBCHUp$). Under churn \pSB's p99 (\pnnChurnSB\,ms at $\alpha=1.0$ with churn
+every 5\,s) is well below \pCH's (\pnnChurnCH\,ms) and within about a millisecond of the best, \pMG
+(\pnnChurnMG\,ms); \pSB and \pSBtwo are the only policies that move almost no clients when a failed backend
+returns. Its limit is equally clear: at our
 concurrency the cap, with its one connection of slack, never binds in steady state, so under heavy skew \pSB is no
 more even than \pCH (Jain \jainHiSB vs \jainHiCH). With regions switched on, connections live longer, more are open
 per backend and the cap starts to bind (Jain \regJainSB vs \regJainCH).
@@ -29,6 +30,15 @@ per backend and the cap starts to bind (Jain \regJainSB vs \regJainCH).
   \caption{\pSB against the policies it builds on (means over trials).}
   \label{tab:sticky}
 \end{table}
+
+\paragraph{Refinements and the Maglev baseline.} \pSBtwo behaves like \pSB under churn (p99 \pnnChurnSBtwo\,ms,
+\remapUpSBtwo moved on recovery) but does not raise capacity (\S\ref{sec:capacity}). \pSBlat is the best of all
+eleven policies in the gray failure: after the slowdown its p99 is \grayPnnSBlat\,ms against \grayPnnSB\,ms for
+\pSB and \grayPnnCH\,ms for \pCH, and the slow backend's share of served requests falls to \grayShareSBlat; the
+price is jumpier behaviour under churn and the lowest capacity of the sticky family. \pMG answers the question
+the ring left open: with the same hash and the same clients its Jain index is \jainMG against \jainCH for \pCH at
+$\alpha=1.0$ (\jainHiMG vs \jainHiCH at $\alpha=1.4$), while it moves \remapDownMG of clients per failure, so most
+of consistent hashing's imbalance in our runs comes from the ring construction rather than from client skew.
 
 \paragraph{Ablation.} Which of the two changes does the work? With smoothing only, the hit rate at $\alpha=1.4$ is
 \abHitSmooth but \abUpSmooth of clients still move back after a recovery. With memory only, \abUpMemory move back:

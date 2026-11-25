@@ -160,6 +160,12 @@ def main():
         o.pct(f"tenRemap{s}", float(r.remap_on_down.iloc[0]) if len(r) else None)
         o.pct(f"tenPred{s}", float(r.predicted_remap.iloc[0]) if len(r) and r.predicted_remap.iloc[0] == r.predicted_remap.iloc[0] else None)
 
+    ls = csv(figures, "load_sweep.csv")
+    for p, s_ in SHORT.items():
+        r = ls[(ls.policy == p) & (ls.rate_per_region == 900)] if ls is not None else pd.DataFrame()
+        o.pct(f"hitLoad{s_}", float(r.hit_rate.iloc[0]) if len(r) else None)
+        o.put(f"pnnLoad{s_}", float(r.p99_ms.iloc[0]) if len(r) else None, "{:.0f}")
+
     cap = csv(figures, "load_capacity.csv")
     for p, s in SHORT.items():
         r = cap[cap.policy == p] if cap is not None else pd.DataFrame()
