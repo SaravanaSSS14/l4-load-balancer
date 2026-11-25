@@ -37,11 +37,23 @@ var (
 	byKey    bool // cache request keys instead of clients
 	hitTime  time.Duration
 	missTime time.Duration
+
+	// Gray failure: from slowAfter after start-up, every request takes
+	// slowFactor times longer. The backend still answers health checks.
+	started    = time.Now()
+	slowFactor = 1.0
+	slowAfter  time.Duration
 )
 
 func main() {
 	if sid := os.Getenv("SERVER_ID"); sid != "" {
 		serverID = sid
+	}
+	if f, err := strconv.ParseFloat(os.Getenv("SLOW_FACTOR"), 64); err == nil && f > 0 {
+		slowFactor = f
+	}
+	if d, err := time.ParseDuration(os.Getenv("SLOW_AFTER")); err == nil {
+		slowAfter = d
 	}
 
 	cfg, err := config.Load("config.yaml")
@@ -74,6 +86,9 @@ func main() {
 	go serveHTTP(":" + strconv.Itoa(cfg.Server.HTTPPort))
 
 	log.Printf("%s up: workers=%d cache=%d hit=%v miss=%v", serverID, cfg.Backend.Workers, cfg.Backend.CacheSize, hitTime, missTime)
+	if slowFactor != 1 {
+		log.Printf("%s will be %.1fx slower after %v", serverID, slowFactor, slowAfter)
+	}
 	select {}
 }
 
@@ -93,6 +108,9 @@ func work(cacheKey string) (hit bool, queued, served time.Duration) {
 	mean := missTime
 	if hit {
 		mean = hitTime
+	}
+	if slowFactor != 1 && time.Since(started) >= slowAfter {
+		mean = time.Duration(float64(mean) * slowFactor)
 	}
 	if mean > 0 {
 		time.Sleep(time.Duration(rand.ExpFloat64() * float64(mean)))

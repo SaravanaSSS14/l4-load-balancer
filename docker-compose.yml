@@ -28,7 +28,9 @@ services:
     networks: { backend-net: { ipv4_address: 10.30.0.12 } }
   backend-3:
     <<: *backend
-    environment: { SERVER_ID: backend-3 }
+    # SLOW_FACTOR / SLOW_AFTER turn backend-3 into a gray failure: slower,
+    # but still passing health checks (see scripts/run_extensions.sh).
+    environment: { SERVER_ID: backend-3, SLOW_FACTOR: "${SLOW_FACTOR:-1}", SLOW_AFTER: "${SLOW_AFTER:-0s}" }
     networks: { backend-net: { ipv4_address: 10.30.0.13 } }
   backend-4:
     <<: *backend

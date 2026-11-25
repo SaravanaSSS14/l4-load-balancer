@@ -27,13 +27,14 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
-POLICIES = ["roundrobin", "hash", "leastloaded", "consistent", "bounded"]
+POLICIES = ["roundrobin", "hash", "leastloaded", "consistent", "bounded", "sticky"]
 LABELS = {
     "roundrobin": "Round robin",
     "hash": "Mod-N hash",
     "leastloaded": "Least-loaded",
     "consistent": "Consistent",
     "bounded": "Bounded CH",
+    "sticky": "Sticky bounded",
 }
 # Fixed categorical order, one colour per policy everywhere. Markers and
 # hatches carry identity too, so the figures survive grayscale printing.
@@ -43,9 +44,10 @@ COLORS = {
     "leastloaded": "#1baf7a",
     "consistent": "#eda100",
     "bounded": "#e87ba4",
+    "sticky": "#008300",
 }
-MARKERS = {"roundrobin": "o", "hash": "s", "leastloaded": "^", "consistent": "D", "bounded": "v"}
-HATCHES = {"roundrobin": "", "hash": "////", "leastloaded": "....", "consistent": "\\\\\\\\", "bounded": "xx"}
+MARKERS = {"roundrobin": "o", "hash": "s", "leastloaded": "^", "consistent": "D", "bounded": "v", "sticky": "P"}
+HATCHES = {"roundrobin": "", "hash": "////", "leastloaded": "....", "consistent": "\\\\\\\\", "bounded": "xx", "sticky": "++"}
 CHURN_LABELS = {0: "no churn", 15: "every 15 s", 5: "every 5 s"}
 
 INK = "#0b0b0b"
@@ -155,7 +157,7 @@ def plot_vs_alpha(cell, out_dir, slides, col, ylabel, name, log=False, ylim=None
     grouped_bars(ax, [f"α = {a:g}" for a in alphas], data, ylabel, log)
     if ylim:
         ax.set_ylim(*ylim)
-    ax.legend(ncol=3 if not slides else 5, loc="upper center", bbox_to_anchor=(0.5, 1.25 if not slides else 1.12))
+    ax.legend(ncol=3 if not slides else 6, loc="upper center", bbox_to_anchor=(0.5, 1.25 if not slides else 1.12))
     save(fig, out_dir, name)
 
 
@@ -171,7 +173,7 @@ def plot_vs_churn(cell, out_dir, slides, col, ylabel, name, alpha=1.0, log=False
         if set(churns) <= set(sub.index):
             data[p] = (sub.loc[churns, col].to_numpy(), sub.loc[churns, col + "_std"].fillna(0).to_numpy())
     grouped_bars(ax, [CHURN_LABELS[x] for x in churns], data, ylabel, log)
-    ax.legend(ncol=3 if not slides else 5, loc="upper center", bbox_to_anchor=(0.5, 1.25 if not slides else 1.12))
+    ax.legend(ncol=3 if not slides else 6, loc="upper center", bbox_to_anchor=(0.5, 1.25 if not slides else 1.12))
     save(fig, out_dir, name)
 
 
@@ -250,7 +252,7 @@ def plot_cdf(df, out_dir, slides, alpha=1.0):
 
 def plot_timeline(df, out_dir, slides, alpha=1.0, churn=5, bin_ms=250):
     d = df[(df.alpha == alpha) & (df.churn == churn) & (df.trial == 1)]
-    picks = [p for p in ("hash", "consistent", "bounded") if p in set(d.policy)]
+    picks = [p for p in ("hash", "consistent", "sticky") if p in set(d.policy)]
     if not picks:
         return
     fig, ax = plt.subplots(figsize=figsize(slides, wide=True))
