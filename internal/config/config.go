@@ -14,6 +14,34 @@ type Config struct {
 	Switch  SwitchConfig  `yaml:"switch"`
 	Regions []Region      `yaml:"regions"`
 	Traffic TrafficConfig `yaml:"traffic"`
+	LB      LBConfig      `yaml:"lb"`
+	Backend BackendConfig `yaml:"backend"`
+}
+
+type LBConfig struct {
+	Policy         string        `yaml:"policy"` // roundrobin, hash, leastloaded, consistent
+	Backends       []BackendSpec `yaml:"backends"`
+	HealthInterval time.Duration `yaml:"health_interval"`
+	DialTimeout    time.Duration `yaml:"dial_timeout"`
+	VirtualNodes   int           `yaml:"virtual_nodes"`
+}
+
+type BackendSpec struct {
+	ID   string `yaml:"id"`
+	Addr string `yaml:"addr"`
+}
+
+// BackendConfig is the service model every backend runs: a fixed number of
+// workers, and a small LRU cache. By default the cache holds per-client
+// state (think TLS sessions or a user's data), since the client is all an L4
+// balancer can route on; CacheKey "key" caches request keys instead. A cache
+// hit is served in about HitTime, anything else in about MissTime.
+type BackendConfig struct {
+	Workers   int           `yaml:"workers"`
+	CacheSize int           `yaml:"cache_size"`
+	CacheKey  string        `yaml:"cache_key"` // client (default) or key
+	HitTime   time.Duration `yaml:"hit_time"`
+	MissTime  time.Duration `yaml:"miss_time"`
 }
 
 type ServerConfig struct {
