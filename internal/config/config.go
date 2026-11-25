@@ -82,6 +82,8 @@ type TrafficConfig struct {
 	Mix           map[string]float64 `yaml:"mix"`
 	Timeout       time.Duration      `yaml:"timeout"`
 	Seed          int64              `yaml:"seed"`
+	HeavyShare    float64            `yaml:"heavy_share"`  // share of requests from one heavy client (0 = off)
+	HeavyClient   string             `yaml:"heavy_client"` // its address; default 10.10.1.20
 	Output        string             `yaml:"output"`
 }
 
@@ -93,6 +95,10 @@ func Load(path string) (*Config, error) {
 	var c Config
 	if err := yaml.Unmarshal(data, &c); err != nil {
 		return nil, err
+	}
+
+	if c.Traffic.HeavyShare > 0 && c.Traffic.HeavyClient == "" {
+		c.Traffic.HeavyClient = "10.10.1.20"
 	}
 
 	for i := range c.Regions {

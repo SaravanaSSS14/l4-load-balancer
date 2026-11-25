@@ -119,6 +119,14 @@ func runRegion(ctx context.Context, cfg *config.Config, idx int, region config.R
 		base := region.Prefix().Addr().As4()
 		clientIP := fmt.Sprintf("%d.%d.%d.%d", base[0], base[1], base[2], aliasIdx+1)
 
+		// Optional heavy hitter: a share of every region's requests come
+		// from one client address, like many users behind one NAT gateway.
+		// The extra random draw only happens when the option is on, so runs
+		// without it keep exactly the same traffic.
+		if cfg.Traffic.HeavyShare > 0 && r.Float64() < cfg.Traffic.HeavyShare {
+			clientIP = cfg.Traffic.HeavyClient
+		}
+
 		p := r.Float64()
 		proto := "tcp"
 		if p > cfg.Traffic.Mix["tcp"] {

@@ -26,6 +26,8 @@ traffic:
   mix: { tcp: 0.6, udp: 0.2, http: 0.2 }
   timeout: 2s
   seed: 42
+  heavy_share: 0.0             # >0: this share of requests comes from one client (heavy_client)
+  heavy_client: 10.10.1.20
   output: /results/gen.csv
 
 lb:
