@@ -5,13 +5,14 @@
 #   1. trials 4-5 of the main sweep (the 5 trials the proposal promised;
 #      roughly halves every confidence interval)
 #   2. 5-minute runs under churn for four policies, to check run length
+#   2b. latency-aware P2C (the industry baseline) over the grid, gray failure, load
 #   3. heavy hitter: one client sends 30 % of all traffic (alpha 1.0)
 #   4. pool size 10 without churn and with churn every 15 s (2 trials)
 #   5. P2C over the whole skew x churn grid (3 trials)
 # (Load beyond 4,800 req/s is left out: at that point the test bed itself,
 # not the backends, uses most of the 16 cores, so it would measure the
 # laptop rather than the policies.)
-# DEADLINE (HH:MM, default 02:00): no new run starts after it.
+# DEADLINE (HH:MM, default 02:10): no new run starts after it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -20,7 +21,7 @@ export PYTHON="$python"
 duration=${DURATION:-45s}
 all="roundrobin hash leastloaded p2c consistent bounded sticky"
 
-deadline=$(date -d "${DEADLINE:-02:00}" +%s)
+deadline=$(date -d "${DEADLINE:-02:10}" +%s)
 [ "$deadline" -lt "$(date +%s)" ] && deadline=$((deadline + 86400))
 export DEADLINE_EPOCH=$deadline
 in_time() { [ "$(date +%s)" -lt "$DEADLINE_EPOCH" ] || { echo "$(date +%H:%M:%S) deadline reached"; exit 0; }; }
@@ -71,6 +72,19 @@ for p in hash consistent sticky leastloaded; do
 	config configs/sweep.yaml "$p" 1.0 1 300s > "$dir/run.yaml"
 	run "$dir" "$dir/run.yaml" 5
 done
+# 2b. latency-aware P2C
+in_time
+POLICIES=latency TRIALS=2 scripts/run_sweep.sh results/sweep
+for t in 1 2 3; do
+	dir=results/ext_gray/latency_t$t
+	[ -f "$dir/summary.json" ] && continue
+	mkdir -p "$dir"
+	config configs/sweep.yaml latency 1.0 "$t" "$duration" > "$dir/run.yaml"
+	run "$dir" "$dir/run.yaml" 0 SLOW_FACTOR=4 SLOW_AFTER=15s
+done
+in_time
+POLICIES=latency RATES="300 450 600 900" TRIALS=2 scripts/run_load.sh
+
 # 3. heavy hitter
 for t in 1 2; do
 	for p in $all; do
