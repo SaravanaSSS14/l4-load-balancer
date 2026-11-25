@@ -3,10 +3,10 @@
 #   1. trials 4-5 of the main sweep (the 5 trials the proposal promised)
 #   2. heavy hitter: one client sends 30 % of all traffic (alpha 1.0)
 #   3. load sweep extended to 1,500 and 2,000 req/s per region (2 trials)
-#   4. P2C over the whole skew x churn grid (5 trials)
-#   5. pool size 10 without churn and with churn every 15 s (3 trials)
-#   6. 5-minute runs under churn for every policy, to check run length
-# DEADLINE (HH:MM, default 02:40): no new run starts after it.
+#   4. pool size 10 without churn and with churn every 15 s (2 trials)
+#   5. 5-minute runs under churn for four policies, to check run length
+#   6. P2C over the whole skew x churn grid (3 trials)
+# DEADLINE (HH:MM, default 01:35): no new run starts after it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -15,7 +15,7 @@ export PYTHON="$python"
 duration=${DURATION:-45s}
 all="roundrobin hash leastloaded p2c consistent bounded sticky"
 
-deadline=$(date -d "${DEADLINE:-02:40}" +%s)
+deadline=$(date -d "${DEADLINE:-01:35}" +%s)
 [ "$deadline" -lt "$(date +%s)" ] && deadline=$((deadline + 86400))
 export DEADLINE_EPOCH=$deadline
 in_time() { [ "$(date +%s)" -lt "$DEADLINE_EPOCH" ] || { echo "$(date +%H:%M:%S) deadline reached"; exit 0; }; }
@@ -59,13 +59,9 @@ done
 in_time
 RATES="1500 2000" TRIALS=2 scripts/run_load.sh
 
-# 4. P2C over the grid
-in_time
-POLICIES=p2c TRIALS=5 scripts/run_sweep.sh results/sweep
-
-# 5. ten backends, the churn levels not yet covered
+# 4. ten backends, the churn levels not yet covered
 export COMPOSE_PROFILES=ten
-for t in 1 2 3; do
+for t in 1 2; do
 	for churn in 0 15; do
 		for p in $all; do
 			dir=results/ext_pool10_grid/${p}_c${churn}_t$t
@@ -79,12 +75,16 @@ done
 docker compose down --remove-orphans > /dev/null 2>&1 || true
 unset COMPOSE_PROFILES
 
-# 6. long runs under churn
-for p in $all; do
+# 5. long runs under churn
+for p in hash consistent sticky leastloaded; do
 	dir=results/ext_long/${p}_c5
 	[ -f "$dir/summary.json" ] && continue
 	mkdir -p "$dir"
 	config configs/sweep.yaml "$p" 1.0 1 300s > "$dir/run.yaml"
 	run "$dir" "$dir/run.yaml" 5
 done
+# 6. P2C over the grid
+in_time
+POLICIES=p2c TRIALS=3 scripts/run_sweep.sh results/sweep
+
 echo "$(date +%H:%M:%S) night done"
