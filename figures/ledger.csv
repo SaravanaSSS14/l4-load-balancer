@@ -9,4 +9,5 @@ Ablation of sticky,16,828277,33
 Load sweep,102,11417488,4049108
 Heavy hitter,14,720426,0
 5-minute runs,4,1430074,171
-Total,562,36409751,4074948
+Autoscaling (pool 2 -> 10),21,1463895,35639
+Total,583,37873646,4110587

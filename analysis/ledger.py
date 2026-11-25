@@ -25,6 +25,7 @@ BLOCKS = {
     "ext_load": "Load sweep",
     "ext_heavy": "Heavy hitter",
     "ext_long": "5-minute runs",
+    "ext_autoscale": "Autoscaling (pool 2 -> 10)",
 }
 
 

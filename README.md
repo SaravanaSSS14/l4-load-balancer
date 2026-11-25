@@ -124,6 +124,8 @@ results/        run output (not committed)
   afterwards sends it nothing (1 failure in 5.4 M requests).
 - A backend that slows down but stays healthy makes round robin lose 20 % of all requests; load‑aware
   policies route around it, and our latency‑aware sticky policy best of all.
+- With a target‑tracking autoscaler and the same traffic, round robin settled on 6.7 backends and the
+  hash policies on about 3: keeping clients warm also halves the servers needed.
 - Our sticky policy moves almost no clients back when a failed backend returns (consistent hashing ~20 %),
   but every policy that moves warm clients under load breaks earlier: a moved client is a cache miss,
   which makes the next backend busier.

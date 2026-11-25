@@ -67,7 +67,14 @@ def main():
     o.put("nRuns", len(df), "{:d}")
     o.put("nRequests", df.requests.sum() / 1e6, "{:.1f}")
     o.put("nTrials", int(df.trial.max()), "{:d}")
-    cnt = len(list(results.glob("*/*/summary.json")))
+    # the run ledger's total: the blocks the report is about (extensions in results/ext2_* are not counted)
+    led = Path(results).parent / "figures" / "ledger.csv"
+    if led.exists():
+        import pandas as pd
+        tot = pd.read_csv(led)
+        cnt = int(tot[tot.block == "Total"].runs.iloc[0])
+    else:
+        cnt = len([f for f in results.glob("*/*/summary.json") if not f.parent.parent.name.startswith("ext2")])
     o.put("nRunsAll", cnt, "{:d}")
 
     def cell(p, a, c, col):
