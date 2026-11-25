@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -27,9 +29,11 @@ type Record struct {
 	proto    string
 	reqID    string
 	key      int
-	latency  int64
-	outcome  string
+	latency  float64 // ms, from the scheduled send time
+	outcome  string  // ok, timeout, reset or error
 	seenIP   string
+	backend  string
+	cache    string
 }
 
 func main() {
@@ -44,7 +48,7 @@ func main() {
 		f, _ = os.Create("gen.csv")
 	}
 	defer f.Close()
-	fmt.Fprintln(f, "ts_unix_ms,region,client_ip,proto,req_id,key,latency_ms,outcome,seen_ip")
+	fmt.Fprintln(f, "ts_unix_ms,region,client_ip,proto,req_id,key,latency_ms,outcome,seen_ip,backend,cache")
 
 	records := make(chan Record, 10000)
 	var allRecords []Record
@@ -55,8 +59,8 @@ func main() {
 		defer readerWg.Done()
 		for r := range records {
 			allRecords = append(allRecords, r)
-			fmt.Fprintf(f, "%d,%s,%s,%s,%s,%d,%d,%s,%s\n",
-				r.ts, r.region, r.clientIP, r.proto, r.reqID, r.key, r.latency, r.outcome, r.seenIP)
+			fmt.Fprintf(f, "%d,%s,%s,%s,%s,%d,%.3f,%s,%s,%s,%s\n",
+				r.ts, r.region, r.clientIP, r.proto, r.reqID, r.key, r.latency, r.outcome, r.seenIP, r.backend, r.cache)
 		}
 	}()
 
@@ -66,9 +70,9 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), cfg.Traffic.Duration)
 	defer cancel()
 
-	for _, region := range cfg.Regions {
+	for i, region := range cfg.Regions {
 		wg.Add(1)
-		go runRegion(ctx, cfg, region, records, &wg, &inflightWg)
+		go runRegion(ctx, cfg, i, region, records, &wg, &inflightWg)
 	}
 
 	wg.Wait()
@@ -79,28 +83,29 @@ func main() {
 	printSummary(cfg, allRecords)
 }
 
-func runRegion(ctx context.Context, cfg *config.Config, region config.Region, records chan<- Record, wg *sync.WaitGroup, inflightWg *sync.WaitGroup) {
-
+func runRegion(ctx context.Context, cfg *config.Config, idx int, region config.Region, records chan<- Record, wg *sync.WaitGroup, inflightWg *sync.WaitGroup) {
 	defer wg.Done()
 
-	r := rand.New(rand.NewSource(cfg.Traffic.Seed + int64(len(region.Name))))
+	// Seed from the region's position. Seeding from len(name) gave eu-west
+	// and us-east the same stream (BUG-02).
+	r := rand.New(rand.NewSource(cfg.Traffic.Seed + int64(idx+1)*7919))
 	z := zipf.New(cfg.Traffic.Keys, cfg.Traffic.ZipfAlpha)
-
-	// Create alias list (we won't bind them if they don't exist locally, just use as src in logic or bind if possible)
-	// We'll skip actually binding to the local interface unless it exists, but we can set LocalAddr and hope for the best.
-	// For testing on mac without full net setup, we might fail to bind.
-	// To make this robust, we'll try to bind, if it fails, we fall back to nil (default IP).
 
 	rate := cfg.Traffic.RatePerRegion
 	var reqNum uint64
 
+	// Keep an absolute schedule: each send time is the previous one plus an
+	// exponential gap, no matter how long the loop itself took. Latency is
+	// measured from this scheduled time, so a slow system can't hide its
+	// delays by slowing the generator down (BUG-05, BUG-06).
+	next := time.Now()
 	for {
-		gap := rand.ExpFloat64() / rate
+		next = next.Add(time.Duration(r.ExpFloat64() / rate * float64(time.Second)))
 
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(time.Duration(gap * float64(time.Second))):
+		case <-time.After(time.Until(next)):
 		}
 
 		reqNum++
@@ -110,8 +115,7 @@ func runRegion(ctx context.Context, cfg *config.Config, region config.Region, re
 		h.Write([]byte(fmt.Sprintf("%d", key)))
 		aliasIdx := int(h.Sum32()) % region.Clients
 
-		// 10.10.x.y where x=region_id, y=aliasIdx+1
-		// For simplicity, we just format the IP based on CIDR
+		// 10.10.x.y where x is the region's subnet and y = aliasIdx+1
 		base := region.Prefix().Addr().As4()
 		clientIP := fmt.Sprintf("%d.%d.%d.%d", base[0], base[1], base[2], aliasIdx+1)
 
@@ -126,13 +130,38 @@ func runRegion(ctx context.Context, cfg *config.Config, region config.Region, re
 		}
 
 		inflightWg.Add(1)
-		go sendRequest(cfg, region, clientIP, proto, fmt.Sprintf("%s-%d", region.Name, reqNum), key, records, inflightWg)
+		go sendRequest(cfg, region, clientIP, proto, fmt.Sprintf("%s-%d", region.Name, reqNum), key, next, records, inflightWg)
 	}
 }
 
-func sendRequest(cfg *config.Config, region config.Region, clientIP string, proto, reqID string, key int, records chan<- Record, inflightWg *sync.WaitGroup) {
+// classify turns a failed request into an outcome. A timeout means nobody
+// answered in time; anything else after we got a connection (EOF, RST) means
+// the connection was cut under us, which is what a backend going away looks
+// like from the client.
+func classify(err error) string {
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		return "timeout"
+	}
+	return "reset"
+}
+
+// parseResp reads "RESP <req> <key> <backend> <seen_ip> [hit|miss]".
+func parseResp(resp string, rec *Record) bool {
+	parts := strings.Fields(resp)
+	if len(parts) < 5 || parts[0] != "RESP" {
+		return false
+	}
+	rec.backend = parts[3]
+	rec.seenIP = parts[4]
+	if len(parts) >= 6 {
+		rec.cache = parts[5]
+	}
+	return true
+}
+
+func sendRequest(cfg *config.Config, region config.Region, clientIP string, proto, reqID string, key int, start time.Time, records chan<- Record, inflightWg *sync.WaitGroup) {
 	defer inflightWg.Done()
-	start := time.Now()
 	rec := Record{
 		ts:       start.UnixMilli(),
 		region:   region.Name,
@@ -143,93 +172,92 @@ func sendRequest(cfg *config.Config, region config.Region, clientIP string, prot
 		outcome:  "timeout",
 	}
 	defer func() {
-		rec.latency = time.Since(start).Milliseconds()
+		rec.latency = float64(time.Since(start).Microseconds()) / 1000
 		records <- rec
 	}()
 
-	clientAddr := &net.TCPAddr{IP: net.ParseIP(clientIP), Port: 0}
+	// No silent fallback to the container's own address any more (BUG-07):
+	// if the alias isn't there the request fails and is logged as an error.
 	dialer := &net.Dialer{
 		Timeout:   cfg.Traffic.Timeout,
-		LocalAddr: clientAddr,
+		LocalAddr: &net.TCPAddr{IP: net.ParseIP(clientIP)},
 	}
+	deadline := start.Add(cfg.Traffic.Timeout)
+	msg := fmt.Sprintf("REQ %s %d %s %d\n", reqID, key, region.Name, start.UnixNano())
 
 	switch proto {
 	case "tcp":
-		conn, err := dialer.Dial("tcp", fmt.Sprintf("%s:%d", cfg.Switch.ClientIP, cfg.Server.TCPPort))
+		conn, err := dialer.Dial("tcp", net.JoinHostPort(cfg.Switch.ClientIP, strconv.Itoa(cfg.Server.TCPPort)))
 		if err != nil {
-			// Fallback if clientIP binding fails locally (e.g. dev machine)
-			dialer.LocalAddr = nil
-			conn, err = dialer.Dial("tcp", fmt.Sprintf("%s:%d", cfg.Switch.ClientIP, cfg.Server.TCPPort))
-			if err != nil {
-				rec.outcome = "error"
-				return
-			}
+			rec.outcome = "error"
+			return
 		}
 		defer conn.Close()
-		conn.SetDeadline(time.Now().Add(cfg.Traffic.Timeout))
-		fmt.Fprintf(conn, "REQ %s %d %s %d\n", reqID, key, region.Name, start.UnixNano())
-		br := bufio.NewReader(conn)
-		resp, err := br.ReadString('\n')
-		if err == nil && strings.HasPrefix(resp, "RESP") {
+		conn.SetDeadline(deadline)
+		if _, err := conn.Write([]byte(msg)); err != nil {
+			rec.outcome = classify(err)
+			return
+		}
+		resp, err := bufio.NewReader(conn).ReadString('\n')
+		if err != nil {
+			rec.outcome = classify(err)
+			return
+		}
+		if parseResp(resp, &rec) {
 			rec.outcome = "ok"
-			parts := strings.Split(strings.TrimSpace(resp), " ")
-			if len(parts) >= 5 {
-				rec.seenIP = parts[4]
-			}
 		}
 	case "udp":
-		cAddr := &net.UDPAddr{IP: net.ParseIP(clientIP), Port: 0}
-		sAddr, _ := net.ResolveUDPAddr("udp", fmt.Sprintf("%s:%d", cfg.Switch.ClientIP, cfg.Server.UDPPort))
-		conn, err := net.DialUDP("udp", cAddr, sAddr)
+		sAddr, _ := net.ResolveUDPAddr("udp", net.JoinHostPort(cfg.Switch.ClientIP, strconv.Itoa(cfg.Server.UDPPort)))
+		conn, err := net.DialUDP("udp", &net.UDPAddr{IP: net.ParseIP(clientIP)}, sAddr)
 		if err != nil {
-			conn, err = net.DialUDP("udp", nil, sAddr)
-			if err != nil {
-				rec.outcome = "error"
-				return
-			}
+			rec.outcome = "error"
+			return
 		}
 		defer conn.Close()
-		conn.SetDeadline(time.Now().Add(cfg.Traffic.Timeout))
-		fmt.Fprintf(conn, "REQ %s %d %s %d\n", reqID, key, region.Name, start.UnixNano())
+		conn.SetDeadline(deadline)
+		conn.Write([]byte(msg))
 		buf := make([]byte, 1024)
 		n, err := conn.Read(buf)
-		if err == nil {
-			resp := string(buf[:n])
-			if strings.HasPrefix(resp, "RESP") {
-				rec.outcome = "ok"
-				parts := strings.Split(strings.TrimSpace(resp), " ")
-				if len(parts) >= 5 {
-					rec.seenIP = parts[4]
-				}
-			}
+		if err != nil {
+			return // a lost datagram just looks like a timeout
+		}
+		if parseResp(string(buf[:n]), &rec) {
+			rec.outcome = "ok"
 		}
 	case "http":
 		client := &http.Client{
 			Transport: &http.Transport{DialContext: dialer.DialContext, DisableKeepAlives: true},
-			Timeout:   cfg.Traffic.Timeout,
+			Timeout:   time.Until(deadline),
 		}
-		url := fmt.Sprintf("http://%s:%d/key/%d?req=%s&region=%s", cfg.Switch.ClientIP, cfg.Server.HTTPPort, key, reqID, region.Name)
+		url := fmt.Sprintf("http://%s/key/%d?req=%s&region=%s",
+			net.JoinHostPort(cfg.Switch.ClientIP, strconv.Itoa(cfg.Server.HTTPPort)), key, reqID, region.Name)
 		resp, err := client.Get(url)
 		if err != nil {
-			// fallback
-			client.Transport = &http.Transport{DisableKeepAlives: true}
-			resp, err = client.Get(url)
-			if err != nil {
+			var op *net.OpError
+			if errors.As(err, &op) && op.Op == "dial" {
 				rec.outcome = "error"
-				return
+			} else {
+				rec.outcome = classify(err)
 			}
+			return
 		}
 		defer resp.Body.Close()
-		body, _ := io.ReadAll(resp.Body)
-		sbody := string(body)
-		if strings.HasPrefix(sbody, "RESP") {
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			rec.outcome = classify(err)
+			return
+		}
+		if parseResp(string(body), &rec) {
 			rec.outcome = "ok"
-			parts := strings.Split(strings.TrimSpace(sbody), " ")
-			if len(parts) >= 5 {
-				rec.seenIP = parts[4]
-			}
 		}
 	}
+}
+
+func percentile(sorted []float64, q float64) float64 {
+	if len(sorted) == 0 {
+		return 0
+	}
+	return sorted[int(q*float64(len(sorted)-1))]
 }
 
 func printSummary(cfg *config.Config, records []Record) {
@@ -237,11 +265,14 @@ func printSummary(cfg *config.Config, records []Record) {
 
 	// by region and proto
 	type stat struct {
-		sent, ok, timeout int
-		latencies         []int64
+		sent, ok, failed int
+		latencies        []float64
 	}
 	stats := make(map[string]map[string]*stat)
 	keyCounts := make(map[int]int)
+	outcomes := make(map[string]int)
+	perBackend := make(map[string]int)
+	hits := 0
 
 	for _, r := range records {
 		if stats[r.region] == nil {
@@ -253,11 +284,16 @@ func printSummary(cfg *config.Config, records []Record) {
 
 		s := stats[r.region][r.proto]
 		s.sent++
+		outcomes[r.outcome]++
 		if r.outcome == "ok" {
 			s.ok++
 			s.latencies = append(s.latencies, r.latency)
+			perBackend[r.backend]++
+			if r.cache == "hit" {
+				hits++
+			}
 		} else {
-			s.timeout++
+			s.failed++
 		}
 		keyCounts[r.key]++
 	}
@@ -269,18 +305,27 @@ func printSummary(cfg *config.Config, records []Record) {
 			if s == nil || s.sent == 0 {
 				continue
 			}
-			sort.Slice(s.latencies, func(i, j int) bool { return s.latencies[i] < s.latencies[j] })
-
-			p50, p95, p99 := int64(0), int64(0), int64(0)
-			if len(s.latencies) > 0 {
-				p50 = s.latencies[int(0.50*float64(len(s.latencies)))]
-				p95 = s.latencies[int(0.95*float64(len(s.latencies)))]
-				p99 = s.latencies[int(0.99*float64(len(s.latencies)))]
-			}
-
-			fmt.Printf("  %-4s: Sent %4d | OK %4d | TO %4d | p50 %4d ms | p95 %4d ms | p99 %4d ms\n",
-				proto, s.sent, s.ok, s.timeout, p50, p95, p99)
+			sort.Float64s(s.latencies)
+			fmt.Printf("  %-4s: Sent %5d | OK %5d | Failed %4d | p50 %7.2f ms | p95 %7.2f ms | p99 %7.2f ms\n",
+				proto, s.sent, s.ok, s.failed,
+				percentile(s.latencies, 0.50), percentile(s.latencies, 0.95), percentile(s.latencies, 0.99))
 		}
+	}
+
+	fmt.Printf("\nOutcomes: ok %d | timeout %d | reset %d | error %d\n",
+		outcomes["ok"], outcomes["timeout"], outcomes["reset"], outcomes["error"])
+
+	if len(perBackend) > 0 {
+		var ids []string
+		for id := range perBackend {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		fmt.Println("Answered by:")
+		for _, id := range ids {
+			fmt.Printf("  %-10s %6d (%.1f%%)\n", id, perBackend[id], 100*float64(perBackend[id])/float64(outcomes["ok"]))
+		}
+		fmt.Printf("Cache hit rate: %.1f%%\n", 100*float64(hits)/float64(outcomes["ok"]))
 	}
 
 	type kc struct{ key, count int }
