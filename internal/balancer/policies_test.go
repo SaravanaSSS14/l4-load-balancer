@@ -183,3 +183,31 @@ func TestStickyNoMoveBackOnRecovery(t *testing.T) {
 		}
 	}
 }
+
+// The ablation variants: without memory a recovered backend takes its
+// clients straight back; without smoothing a momentary burst moves a client.
+func TestStickyAblationVariants(t *testing.T) {
+	p := makePool(t, "sticky-nomemory", 5)
+	ips := clients(500)
+	victim := p.Backends()[2]
+	p.SetUp(victim, false)
+	p.SetUp(victim, true)
+	back := 0
+	for _, ip := range ips {
+		if p.Pick(ip) == victim {
+			back++
+		}
+	}
+	if back == 0 {
+		t.Fatal("sticky-nomemory should send the ring's clients back to a recovered backend")
+	}
+
+	q := makePool(t, "sticky-nosmooth", 5)
+	home := q.Pick(ips[0])
+	for i := 0; i < 3; i++ {
+		home.Acquire() // instantaneous count 3 > limit 1.25*3/5+1 = 1.75
+	}
+	if q.Pick(ips[0]) == home {
+		t.Fatal("sticky-nosmooth should react to the instantaneous count")
+	}
+}

@@ -69,13 +69,15 @@ def ring(healthy, vnodes=100):
     return pick
 
 
-def predicted_remap(victim):
-    """Fraction of the 80 clients that move when victim fails, per policy."""
-    after = [b for b in BACKENDS if b != victim]
+def predicted_remap(victim, backends=BACKENDS):
+    """Fraction of the 80 clients that move when victim fails, per policy.
+    backends is the pool before the failure, sorted the way the LB sorts it."""
+    backends = sorted(backends)
+    after = [b for b in backends if b != victim]
     out = {}
-    out["hash"] = np.mean([modn(BACKENDS, c) != modn(after, c) for c in CLIENTS])
-    r5, r4 = ring(BACKENDS), ring(after)
-    out["consistent"] = np.mean([r5(c) != r4(c) for c in CLIENTS])
+    out["hash"] = np.mean([modn(backends, c) != modn(after, c) for c in CLIENTS])
+    before, now = ring(backends), ring(after)
+    out["consistent"] = np.mean([before(c) != now(c) for c in CLIENTS])
     return out
 
 

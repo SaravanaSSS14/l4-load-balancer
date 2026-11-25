@@ -31,7 +31,9 @@ func New(name string, virtualNodes int, epsilon float64, maxAge time.Duration) (
 			epsilon = 0.25
 		}
 		return &Bounded{Consistent: Consistent{vnodes: virtualNodes}, eps: epsilon}, nil
-	case "sticky":
+	case "sticky", "sticky-nosmooth", "sticky-nomemory", "sticky-neither":
+		// The three suffixed names switch off one or both of sticky's
+		// changes; they exist only for the ablation experiment.
 		if epsilon <= 0 {
 			epsilon = 0.25
 		}
@@ -39,7 +41,9 @@ func New(name string, virtualNodes int, epsilon float64, maxAge time.Duration) (
 			maxAge = 10 * time.Second
 		}
 		return &Sticky{Consistent: Consistent{vnodes: virtualNodes}, eps: epsilon, maxAge: maxAge,
-			table: map[string]stickyEntry{}}, nil
+			table: map[string]stickyEntry{}, name: name,
+			smooth: name == "sticky" || name == "sticky-nomemory",
+			memory: name == "sticky" || name == "sticky-nosmooth"}, nil
 	}
 	return nil, fmt.Errorf("unknown policy %q", name)
 }
@@ -205,6 +209,10 @@ type Sticky struct {
 
 	mu    sync.Mutex
 	table map[string]stickyEntry
+
+	name   string
+	smooth bool // check the cap against Load() rather than Active()
+	memory bool // remember where each client went
 }
 
 type stickyEntry struct {
@@ -212,7 +220,14 @@ type stickyEntry struct {
 	since time.Time
 }
 
-func (p *Sticky) Name() string { return "sticky" }
+func (p *Sticky) Name() string { return p.name }
+
+func (p *Sticky) load(b *Backend) float64 {
+	if p.smooth {
+		return b.Load()
+	}
+	return float64(b.Active())
+}
 
 func (p *Sticky) Rebuild(healthy []*Backend) {
 	p.Consistent.Rebuild(healthy)
@@ -225,7 +240,7 @@ func (p *Sticky) Rebuild(healthy []*Backend) {
 func (p *Sticky) limit() float64 {
 	var total float64
 	for _, b := range p.healthy {
-		total += b.Load()
+		total += p.load(b)
 	}
 	return (1+p.eps)*total/float64(len(p.healthy)) + 1
 }
@@ -236,18 +251,20 @@ func (p *Sticky) Pick(clientIP string) *Backend {
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if e, ok := p.table[clientIP]; ok && e.b.Up() && now.Sub(e.since) < p.maxAge && e.b.Load() < limit {
+	if e, ok := p.table[clientIP]; p.memory && ok && e.b.Up() && now.Sub(e.since) < p.maxAge && p.load(e.b) < limit {
 		return e.b
 	}
 
 	i := p.home(clientIP)
 	pick := p.ring[i].b
 	for n := 0; n < len(p.ring); n++ {
-		if b := p.ring[(i+n)%len(p.ring)].b; b.Load() < limit {
+		if b := p.ring[(i+n)%len(p.ring)].b; p.load(b) < limit {
 			pick = b
 			break
 		}
 	}
-	p.table[clientIP] = stickyEntry{b: pick, since: now}
+	if p.memory {
+		p.table[clientIP] = stickyEntry{b: pick, since: now}
+	}
 	return pick
 }

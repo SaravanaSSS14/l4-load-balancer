@@ -41,6 +41,34 @@ services:
     environment: { SERVER_ID: backend-5 }
     networks: { backend-net: { ipv4_address: 10.30.0.15 } }
 
+  # Backends 6-10 only exist with COMPOSE_PROFILES=ten (pool-size experiment,
+  # configs/sweep10.yaml).
+  backend-6:
+    <<: *backend
+    profiles: [ten]
+    environment: { SERVER_ID: backend-6 }
+    networks: { backend-net: { ipv4_address: 10.30.0.16 } }
+  backend-7:
+    <<: *backend
+    profiles: [ten]
+    environment: { SERVER_ID: backend-7 }
+    networks: { backend-net: { ipv4_address: 10.30.0.17 } }
+  backend-8:
+    <<: *backend
+    profiles: [ten]
+    environment: { SERVER_ID: backend-8 }
+    networks: { backend-net: { ipv4_address: 10.30.0.18 } }
+  backend-9:
+    <<: *backend
+    profiles: [ten]
+    environment: { SERVER_ID: backend-9 }
+    networks: { backend-net: { ipv4_address: 10.30.0.19 } }
+  backend-10:
+    <<: *backend
+    profiles: [ten]
+    environment: { SERVER_ID: backend-10 }
+    networks: { backend-net: { ipv4_address: 10.30.0.20 } }
+
   lb:
     image: acnlb:dev
     command: ["lb"]
