@@ -3,7 +3,7 @@
 # the config used, the generator's gen.csv and console output, one CSV per
 # backend, the LB's pool events and log, and (with churn) the churn schedule.
 #
-#   scripts/run_experiment.sh <config.yaml> <run_dir> [churn_period_s] [lb_policy]
+#   [DURATION=30s] scripts/run_experiment.sh <config.yaml> <run_dir> [churn_period_s] [lb_policy]
 #
 # With a churn period P, a backend is stopped every 2P seconds and started
 # again P seconds later, cycling through the pool. The LB is never told: it
@@ -19,6 +19,9 @@ policy=${4:-}
 mkdir -p "$run_dir"
 run_dir=$(cd "$run_dir" && pwd)
 cp "$config" "$run_dir/config.yaml"
+if [ -n "${DURATION:-}" ]; then
+	sed -i "s/^  duration: .*/  duration: $DURATION/" "$run_dir/config.yaml"
+fi
 
 export RUN_CONFIG="$run_dir/config.yaml" RUN_DIR="$run_dir" LB_POLICY="$policy"
 export HOST_UID=$(id -u) HOST_GID=$(id -g)
