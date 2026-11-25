@@ -1,0 +1,213 @@
+% CS G525 final report, SIGCOMM 2027 template (acmart, sigconf).
+% Build: tectonic paper.tex   (or: latexmk -pdf paper)
+\documentclass[sigconf]{acmart}
+
+\usepackage{balance}
+\usepackage{booktabs}
+\usepackage{xspace}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit}
+
+\renewcommand\footnotetextcopyrightpermission[1]{}
+\settopmatter{printacmref=false, printccs=false, printfolios=true}
+\setcopyright{none}
+\acmConference[CS G525]{Advanced Computer Networks, BITS Pilani}{November 2026}{Pilani, India}
+\acmBooktitle{}
+\acmDOI{}
+\acmISBN{}
+
+\newcommand{\pRR}{\textsc{RR}\xspace}
+\newcommand{\pHash}{\textsc{Hash}\xspace}
+\newcommand{\pLL}{\textsc{LL}\xspace}
+\newcommand{\pCH}{\textsc{CH}\xspace}
+\newcommand{\pBCH}{\textsc{BCH}\xspace}
+
+\title{Balance or Affinity? Measuring Layer-4 Load-Balancing Policies under Skew and Churn}
+
+\author{B Aditya Pai}
+\affiliation{\institution{BITS Pilani} \city{Pilani} \country{India}}
+\author{Nahush Kashyap M A}
+\affiliation{\institution{BITS Pilani} \city{Pilani} \country{India}}
+\author{Saravanasudharsan S}
+\affiliation{\institution{BITS Pilani} \city{Pilani} \country{India}}
+\renewcommand{\shortauthors}{Aditya Pai, Kashyap, Saravanasudharsan}
+
+\begin{document}
+
+\begin{abstract}
+\input{abstract}
+\end{abstract}
+
+\maketitle
+
+\section{Introduction}
+
+A layer-4 (L4) load balancer spreads incoming connections over a pool of backends using only what it can see in
+the transport header: addresses and ports. Its routing policy decides three things at once: how evenly work is
+shared, how long the slowest requests wait, and how much is disrupted when backends fail or are replaced.
+Production systems make very different choices here. Maglev~\cite{eisenbud2016maglev} and
+Katran~\cite{katran} hash connections onto backends with consistent-hashing variants; many software proxies
+default to round robin or least-connections; HAProxy offers consistent hashing with bounded
+loads~\cite{mirrokni2018bounded}.
+
+These goals pull against each other. A policy that ignores the client (round robin, least-loaded) can balance
+connections almost perfectly but sends a client to a different backend every time, so any per-client state the
+backend keeps warm (TLS sessions, user data, caches) is lost. A policy that hashes the client keeps that state
+warm but inherits the skew of the traffic: a few heavy clients make a few hot backends. And when the pool changes,
+plain hash-mod-$N$ moves almost every client while consistent hashing~\cite{karger1997consistent} moves only those
+of the failed backend.
+
+We built an L4 load balancer from scratch in Go, together with a containerised test bed that generates skewed
+traffic and kills backends under load, and used it to measure five policies side by side: round robin (\pRR),
+hash-mod-$N$ (\pHash), least-loaded (\pLL), consistent hashing (\pCH), and, as our extension, consistent hashing
+with bounded loads (\pBCH). Our contributions are:
+\begin{itemize}
+  \item a small, self-contained L4 load balancer and test bed (\S\ref{sec:system}) in which every routing
+        decision is our own code, with health checks, PROXY-protocol client identity, and real backend failures;
+  \item a backend service model (bounded concurrency plus a per-client session cache) that makes both
+        \emph{balance} and \emph{affinity} visible in latency (\S\ref{sec:model});
+  \item a 135-run measurement over policy, skew and churn rate (\S\ref{sec:method}, \S\ref{sec:eval}),
+        including the fraction of clients remapped per failure split into \emph{forced} and \emph{needless} moves;
+  \item an evaluation of bounded loads and of the effect of wide-area geography (\S\ref{sec:ext}).
+\end{itemize}
+
+\section{Background}
+\label{sec:background}
+
+\paragraph{What an L4 balancer sees.} An L4 balancer routes on the 5-tuple. It cannot see an HTTP path or
+cookie, so the only stable notion of ``client'' it has is the source address. Once a TCP connection is placed on a
+backend, all of its packets must keep going there; production designs such as Ananta~\cite{patel2013ananta},
+Duet~\cite{gandhi2014duet}, SilkRoad~\cite{miao2017silkroad} and Beamer~\cite{olteanu2018beamer} spend much of
+their effort keeping this per-connection consistency while the pool changes. Our balancer is a userspace proxy,
+which gets per-connection consistency for free; what we vary is the policy that places new connections.
+
+\paragraph{Policies.} \pRR cycles through the healthy backends. \pHash maps $h(\text{client}) \bmod N$; when $N$
+changes from 5 to 4, a client keeps its backend only if both residues happen to agree, so roughly
+$(N-1)/N$ of clients move. \pLL picks the backend with the fewest open connections, which reacts to live load
+(the power-of-$d$-choices literature~\cite{mitzenmacher2001power} studies cheaper approximations). \pCH places
+$V$ points per backend on a hash ring and sends a client to the next point clockwise; removing a backend moves
+only the clients that were on it, about $1/N$~\cite{karger1997consistent}. Maglev replaces the ring with a
+permutation-filled lookup table for better balance~\cite{eisenbud2016maglev}; jump hash~\cite{lamping2014jump} is
+another variant. \pBCH~\cite{mirrokni2018bounded} adds a capacity: no backend may hold more than
+$\lceil(1+\varepsilon)\cdot\bar{L}\rceil$ connections, where $\bar{L}$ is the average; a client whose home backend
+is full walks clockwise to the next one with room.
+
+\paragraph{Metrics.} We report latency percentiles, since the tail determines user-visible latency in fan-out
+services~\cite{dean2013tail}, and Jain's fairness index $J = (\sum x_i)^2 / (n \sum x_i^2)$ over per-backend
+request counts~\cite{jain1984fairness}, which is 1 for perfectly even load and $1/n$ when one backend does
+everything.
+
+\section{System}
+\label{sec:system}
+
+\begin{figure}[t]
+  \centering
+  \input{architecture}
+  \caption{Test bed. Eight containers on three internal Docker networks; every request crosses the switch and
+  the load balancer.}
+  \label{fig:arch}
+\end{figure}
+
+Figure~\ref{fig:arch} shows the test bed. All components are Go programs built into one image and run with Docker
+Compose on a single host (16 cores, 15\,GB RAM). The three bridge networks are \texttt{internal}, so there is no
+path from the clients to a backend that bypasses the switch and the balancer.
+
+\paragraph{Traffic generator.} One container binds 80 alias addresses, 20 in each of four ``regions''. Each region
+issues requests as an open-loop Poisson process; each request draws a key from a Zipf($\alpha$) distribution over
+1{,}000 keys and is sent from the alias $h(\text{key}) \bmod 20$ of its region, so popular keys become popular
+\emph{clients}, the only form in which skew is visible at L4. Requests are TCP, UDP or HTTP (60/20/20). Latency is
+measured from the request's \emph{scheduled} send time rather than from when the goroutine got to run, which avoids
+coordinated omission~\cite{tene2015latency}; we found and fixed a drift bug in the original generator that made
+every run 2--3\% short of its target rate.
+
+\paragraph{Region switch.} A userspace relay that adds per-region one-way delay, jitter and loss (2--110\,ms,
+0--2\%), and prepends a PROXY protocol v1 line~\cite{proxyprotocol} carrying the real client address. Region
+impairment is switched off for the policy sweep so that only the balancer differs between runs, and switched on in
+an extension experiment (\S\ref{sec:ext}).
+
+\paragraph{Load balancer.} For each TCP connection the balancer reads the PROXY line (with a 2\,s deadline), asks
+the policy for a backend, dials it with a 200\,ms timeout, forwards the PROXY line so the backend also learns the
+client, and splices bytes in both directions. If the dial fails, the backend is marked down immediately and the
+connection is retried once. UDP datagrams are forwarded one at a time and the single reply is relayed back. A
+health checker opens and closes a TCP connection to every backend every 200\,ms; a failure marks the backend
+down and the policy is rebuilt over the remaining healthy set, a success brings it back. Every pool change is
+logged with a timestamp. The balancer and the five policies are about 550 lines of Go; policies implement a
+two-method interface (\texttt{Rebuild} on pool changes, \texttt{Pick} per connection). \pHash and \pCH hash the
+client address with FNV-1a followed by a splitmix64 finaliser, since FNV alone spreads short, similar strings
+poorly; \pCH uses 100 virtual nodes per backend; \pBCH uses $\varepsilon = 0.25$ unless stated.
+
+\paragraph{Churn.} The experiment script stops a backend container (\texttt{docker stop -t 0}) every $2P$ seconds
+and starts it again $P$ seconds later, cycling through the pool. The balancer is never told: it has to notice
+through its health checks, which took about 250\,ms after a stop and 550\,ms after a start.
+
+\subsection{Backend service model}
+\label{sec:model}
+
+If backends answer instantly, no policy can win: nothing queues and nothing is remembered. Each backend therefore
+has (i) two workers, so a request waits for a free worker and an overloaded backend builds a queue, and (ii) an LRU
+cache of the 24 most recently seen \emph{clients}. A cached client is served in an exponentially distributed time
+with mean 1\,ms, an uncached one with mean 8\,ms. With five backends and 80 clients, a sticky policy shows each
+backend about 16 clients, which fit; a client-oblivious policy shows every backend all 80, which do not.
+
+We first tried caching request \emph{keys} instead. Affinity then barely helped (hit rate 58\% for \pRR against
+68\% for \pHash in calibration), because every key reaches the balancer from four different client addresses,
+one per region, and an L4 balancer cannot route on the key. Caching per client is the model that matches what an L4
+balancer can actually keep warm.
+
+\section{Methodology}
+\label{sec:method}
+
+\paragraph{Sweep.} We ran every combination of five policies, three skews ($\alpha \in \{0.6, 1.0, 1.4\}$) and
+three churn levels (none; one backend stopped every 30\,s and restarted 15\,s later, ``every 15\,s''; and the same
+with a 5\,s period), three trials each with different seeds: 135 runs of 45\,s at $4 \times 300$ requests per
+second, about 51{,}000 measured requests per run. The load was chosen in calibration so that \pRR runs at roughly
+two-thirds utilisation and does not collapse when one of five backends is down. Runs execute one at a time,
+unattended; the first 2\,s of each run are discarded.
+
+\paragraph{Metrics.} Latency percentiles are over successful requests. Jain's index is computed per 1\,s window
+over the backends that were up for the whole window, then averaged. For each pool change at time $t$ we take, for
+every client, the backend of its last request in $[t-3\,\text{s}, t)$ and of its first request in
+$(t+0.5\,\text{s}, t+3\,\text{s}]$; the \emph{remap fraction} is the share of clients whose backend changed, and
+the \emph{needless} remap fraction counts only clients whose old backend was still up. We also count failed
+requests (timeouts, resets, connection errors) around each event. We report means over the three trials with one
+standard deviation.
+
+% RESULTS-START
+\section{Evaluation}
+\label{sec:eval}
+
+\input{results}
+
+\section{Extension experiments}
+\label{sec:ext}
+
+\input{extension}
+% RESULTS-END
+
+\section{Discussion and limitations}
+\label{sec:discussion}
+
+\input{discussion}
+
+\section{Related work}
+
+Large-scale L4 balancers focus on the data path and on per-connection consistency under pool changes:
+Ananta~\cite{patel2013ananta} and Duet~\cite{gandhi2014duet} split work between software muxes and switches,
+Maglev~\cite{eisenbud2016maglev} and Katran~\cite{katran} use consistent-hashing lookup tables in software,
+SilkRoad~\cite{miao2017silkroad} keeps connection state in switching ASICs, and Beamer~\cite{olteanu2018beamer}
+avoids per-connection state altogether by daisy-chaining backends. Consistent hashing originates with Karger et
+al.~\cite{karger1997consistent}; bounded loads~\cite{mirrokni2018bounded} and jump hash~\cite{lamping2014jump} are
+later refinements. Our work does not propose a new mechanism; it is a controlled, side-by-side measurement of
+standard placement policies, with a service model that exposes the balance--affinity trade-off they make.
+
+\section{Conclusion}
+
+\input{conclusion}
+
+\label{body:end}
+\balance
+
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{reference}
+
+\end{document}

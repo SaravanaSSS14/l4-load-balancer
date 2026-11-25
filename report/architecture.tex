@@ -1,0 +1,22 @@
+\begin{tikzpicture}[
+    font=\sffamily\scriptsize,
+    node/.style={draw, rounded corners=2pt, thick, align=center, minimum height=1.25cm, inner sep=3pt},
+    be/.style={draw, rounded corners=2pt, align=center, minimum width=1.05cm, minimum height=0.36cm, inner sep=1pt},
+    zone/.style={draw=black!35, dashed, rounded corners=3pt, inner sep=4pt},
+    >={Stealth[length=2mm]}]
+  \node[node, text width=1.55cm] (gen) {\textbf{traffic gen.}\\80 client IPs\\Poisson, Zipf\\TCP/UDP/HTTP};
+  \node[node, text width=1.35cm, right=0.35cm of gen] (sw) {\textbf{switch}\\region delay\\and loss\\+ PROXY line};
+  \node[node, text width=1.45cm, right=0.35cm of sw, fill=black!6, very thick] (lb) {\textbf{load balancer}\\policy\\health checks\\(200\,ms)};
+  \node[be, right=0.45cm of lb, yshift=0.86cm] (b1) {backend-1};
+  \node[be, below=0.07cm of b1] (b2) {backend-2};
+  \node[be, below=0.07cm of b2] (b3) {backend-3};
+  \node[be, below=0.07cm of b3] (b4) {backend-4};
+  \node[be, below=0.07cm of b4] (b5) {backend-5};
+  \draw[->, thick] (gen) -- (sw);
+  \draw[->, thick] (sw) -- (lb);
+  \foreach \b in {b1,b2,b3,b4,b5} \draw[->, black!60] (lb.east) -- (\b.west);
+  \node[zone, fit=(gen), label={[font=\sffamily\tiny, text=black!60]above:client-net}] {};
+  \node[zone, fit=(lb), label={[font=\sffamily\tiny, text=black!60]above:server-net}] {};
+  \node[zone, fit=(b1)(b5), label={[font=\sffamily\tiny, text=black!60]above:backend-net}] {};
+  \node[below=0.12cm of b5, font=\sffamily\tiny, text=black!70, align=center] {2 workers, LRU of 24 clients\\hit $\approx$1\,ms, miss $\approx$8\,ms};
+\end{tikzpicture}

@@ -11,3 +11,10 @@ __pycache__/
 .vscode/
 .idea/
 .DS_Store
+
+# report build output
+report/*.aux
+report/*.log
+report/*.bbl
+report/*.blg
+report/*.out

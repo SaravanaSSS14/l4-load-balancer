@@ -1,0 +1,16 @@
+\paragraph{The service model decides the winner.} Which policy ``wins'' depends on how much a backend gains from
+having seen a client before, relative to how much it suffers from extra load. With an 8$\times$ miss penalty and
+moderate load, affinity dominates. With no per-client state, client-oblivious policies would lose nothing by
+moving clients, and \pLL would be the natural choice. We chose the model deliberately and report the calibration
+that motivated it (\S\ref{sec:model}), but the ranking should be read as conditional on it.
+
+\paragraph{Failures look like timeouts, not resets.} Stopping a container removes its network namespace, so no
+RST is ever sent for its in-flight connections; the balancer's copy simply stalls until the client gives up after
+2\,s. Our requests are short, so only a handful are in flight at any failure, and the remap fraction is the more
+informative churn metric. Long-lived connections, and a balancer that actively closes connections to a backend
+its health check has marked down, are the obvious next steps.
+
+\paragraph{Scale of the study.} We ran 3 trials of 45\,s per cell instead of the 5 trials of 5 minutes we had
+planned, one pool size (5 backends), and a userspace proxy in Docker whose absolute latencies include roughly
+2\,ms of container and runtime overhead. We therefore claim the comparison between policies, not the absolute
+numbers. Each run still measures about 51{,}000 requests, so a p99 rests on about 500 samples above it.
