@@ -1,0 +1,13 @@
+# run output
+results/*
+!results/.gitkeep
+
+# python
+__pycache__/
+*.pyc
+.venv/
+
+# editors / OS
+.vscode/
+.idea/
+.DS_Store
