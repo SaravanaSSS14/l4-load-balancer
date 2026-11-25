@@ -1,1 +1,58 @@
-% filled in from the sweep results
+% Extensions beyond the main sweep. Numbers are macros from numbers.tex.
+
+\paragraph{Sticky bounded consistent hashing.} Table~\ref{tab:sticky} compares \pSB with the policies it builds on.
+Smoothing removes the spurious spills of \pBCH: at $\alpha=1.4$ \pSB keeps \hitHiSB of requests warm against
+\hitHiBCH for \pBCH, and its p99 is \pnnHiSB\,ms against \pnnHiBCH\,ms. The placement memory removes the move-back
+after a recovery: when a failed backend returns, \pCH moves \remapUpCH of clients back onto a cold backend and \pHash
+\remapUpHash, while \pSB moves \remapUpSB (\winsSBCHUp paired runs, $p=\pvalSBCHUp$). Under churn \pSB has the lowest
+p99 of all policies in every skew and churn setting (\pnnChurnSB\,ms at $\alpha=1.0$ with churn every 5\,s,
+against \pnnChurnCH\,ms for \pCH). Its limit is equally clear: at our
+concurrency the cap, with its one connection of slack, never binds in steady state, so under heavy skew \pSB is no
+more even than \pCH (Jain \jainHiSB vs \jainHiCH). With regions switched on, connections live longer, more are open
+per backend and the cap starts to bind (Jain \regJainSB vs \regJainCH).
+
+\begin{table}[t]
+  \centering
+  \small
+  \begin{tabular}{lcccc}
+    \toprule
+    & \pCH & \pBCH & \pSB & \pLL \\
+    \midrule
+    p99, $\alpha=1.4$ (ms)          & \pnnHiCH & \pnnHiBCH & \pnnHiSB & \pnnHiLL \\
+    Jain, $\alpha=1.4$              & \jainHiCH & \jainHiBCH & \jainHiSB & \jainHiLL \\
+    Hit rate, $\alpha=1.4$          & \hitHiCH & \hitHiBCH & \hitHiSB & \hitHiLL \\
+    p99, churn 5\,s (ms)            & \pnnChurnCH & \pnnChurnBCH & \pnnChurnSB & \pnnChurnLL \\
+    Remap on failure (needless)     & \remapDownCH{} (\needlessCH) & \remapDownBCH{} (\needlessBCH) & \remapDownSB{} (\needlessSB) & -- \\
+    Remap on recovery               & \remapUpCH & \remapUpBCH & \remapUpSB & -- \\
+    \bottomrule
+  \end{tabular}
+  \caption{\pSB against the policies it builds on (means over trials).}
+  \label{tab:sticky}
+\end{table}
+
+\paragraph{Ablation.} Which of the two changes does the work? With smoothing only, the hit rate at $\alpha=1.4$ is
+\abHitSmooth but \abUpSmooth of clients still move back after a recovery. With memory only, \abUpMemory move back:
+the noisy instantaneous signal keeps pushing clients over the cap, which invalidates their remembered placement. With
+neither, \abUpNeither. Only the combination reaches \abUpBoth: the memory is only as good as the signal that decides
+when to override it.
+
+\paragraph{Bounded loads, $\varepsilon$.} Sweeping \pBCH's $\varepsilon$ at $\alpha=1.4$ traces the trade-off
+directly: $\varepsilon=0.1$ gives Jain \jainEpsA, a \hitEpsA hit rate and a p99 of \pnnEpsA\,ms; $\varepsilon=2$
+gives \jainEpsC, \hitEpsC and \pnnEpsC\,ms. Tight balance costs affinity; \pSB tries to keep the cap but spend it
+only on sustained overload.
+
+\paragraph{Heavy hitter.} In our main workload the hottest \emph{client} carries 2--9\% of traffic, because each
+key is pinned to one client per region. Real deployments can have heavier clients, such as a large NAT gateway. With
+one client sending 30\% of all requests, the hash policies must put it on a single backend: \pHash reaches a p99 of
+\heavyPnnHash\,ms and \pCH \heavyPnnCH\,ms, against \heavyPnnLL\,ms for \pLL and \heavyPnnSB\,ms for \pSB.
+
+\paragraph{Pool size.} With ten backends, a failure moves \tenRemapHash of clients under \pHash and
+\tenRemapCH under \pCH, against \tenPredHash and \tenPredCH predicted: the gap widens as $(N-1)/N$ against $1/N$.
+
+\paragraph{Geography.} With the four regions' delay and loss switched on, every policy's p50 lies between
+\regPfiftyCH and \regPfiftyRR\,ms and p99 between \regPnnCH and \regPnnRR\,ms: the network dominates, but the
+ranking survives, with the hash policies about 14\,ms faster at the median.
+
+\paragraph{Run length.} Five-minute runs under churn give p99 of \longPnnCH\,ms (\pCH) and \longPnnSB\,ms (\pSB)
+against \shortPnnCH\,ms and \shortPnnSB\,ms in the 45\,s runs, and remap fractions of \longRemapHash (\pHash) and
+\longRemapCH (\pCH), so the shorter runs used in the sweep give the same answers.
