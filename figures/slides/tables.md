@@ -1,4 +1,4 @@
-324 runs
+342 runs
 
 ### alpha 0.6, churn no churn
 

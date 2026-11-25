@@ -32,7 +32,7 @@ SLO_MS = 100
 def pool_timeline(run_dir, start_n, t0, t1):
     """(times, sizes) step function of the pool size the LB actually saw."""
     ev = pd.read_csv(run_dir / "lb_events.csv")
-    ev = ev[ev.ts_unix_ms >= t0 - 500].sort_values("ts_unix_ms")
+    ev = ev[(ev.ts_unix_ms >= t0 - 500) & (ev.ts_unix_ms <= t1)].sort_values("ts_unix_ms")  # not the teardown
     ts, ns = [t0], [start_n]
     for e in ev.itertuples():
         ts.append(max(e.ts_unix_ms, t0))

@@ -1,3 +1,3 @@
 what,events,median_ms,p95_ms,min_ms,max_ms
-failure detected (stop -> down),648,227.0,312.0,180,442
-recovery detected (start -> up),540,593.5,771.0,437,1067
+failure detected (stop -> down),684,230.0,314.0,180,487
+recovery detected (start -> up),570,595.0,773.0,437,1067

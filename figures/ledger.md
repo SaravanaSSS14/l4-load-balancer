@@ -1,13 +1,16 @@
 | Block | Runs | Requests measured | Failed |
 |---|---|---|---|
-| Main sweep (policy x skew x churn) | 324 | 16,732,892 | 1,239 |
-| Gray failure | 30 | 1,553,308 | 23,126 |
+| Main sweep (policy x skew x churn) | 342 | 17,664,695 | 1,357 |
+| Gray failure | 33 | 1,708,638 | 23,126 |
 | Bounded epsilon sweep | 10 | 517,670 | 0 |
 | Regions on (WAN delay/loss) | 6 | 310,620 | 1,092 |
 | Ablation of sticky | 16 | 828,277 | 33 |
 | 10 backends, churn 5 s | 12 | 621,205 | 43 |
-| Load sweep | 94 | 10,641,921 | 3,471,927 |
-| Total | 492 | 31,205,893 | 3,497,460 |
+| 10 backends, other churn levels | 23 | 1,190,658 | 18 |
+| Load sweep | 102 | 11,417,488 | 4,049,108 |
+| Heavy hitter | 14 | 720,426 | 0 |
+| 5-minute runs | 4 | 1,430,074 | 171 |
+| Total | 562 | 36,409,751 | 4,074,948 |
 
-Trials per policy in the main sweep: bounded 5, consistent 5, hash 5, leastloaded 5, maglev 2, roundrobin 5, sticky 5, sticky2c 2, stickylat 2
-Median 95 % confidence half-width of a cell's p99: 10.5% of its mean (worst cell 675.9%).
+Trials per policy in the main sweep: bounded 5, consistent 5, hash 5, latency 2, leastloaded 5, maglev 2, roundrobin 5, sticky 5, sticky2c 2, stickylat 2
+Median 95 % confidence half-width of a cell's p99: 11.0% of its mean (worst cell 675.9%).
