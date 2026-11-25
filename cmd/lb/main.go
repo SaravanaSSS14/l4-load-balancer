@@ -42,7 +42,7 @@ func main() {
 	if p := os.Getenv("LB_POLICY"); p != "" {
 		name = p
 	}
-	policy, err := balancer.New(name, cfg.LB.VirtualNodes, cfg.LB.BoundEpsilon)
+	policy, err := balancer.New(name, cfg.LB.VirtualNodes, cfg.LB.BoundEpsilon, cfg.LB.StickyMaxAge)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -80,6 +80,7 @@ func main() {
 		go healthCheck(b, interval)
 	}
 
+	go pool.Sample(10*time.Millisecond, 0.1)
 	go serveTCP(cfg.Server.TCPPort)
 	go serveTCP(cfg.Server.HTTPPort)
 	go serveUDP(cfg.Server.UDPPort)

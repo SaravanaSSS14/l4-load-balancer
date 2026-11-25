@@ -6,12 +6,14 @@ import (
 	"math"
 	"sort"
 	"strconv"
+	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // New returns the policy with the given name. virtualNodes is used by the
-// two ring policies, epsilon only by "bounded".
-func New(name string, virtualNodes int, epsilon float64) (Policy, error) {
+// ring policies, epsilon by "bounded" and "sticky", maxAge only by "sticky".
+func New(name string, virtualNodes int, epsilon float64, maxAge time.Duration) (Policy, error) {
 	if virtualNodes <= 0 {
 		virtualNodes = 100
 	}
@@ -29,6 +31,15 @@ func New(name string, virtualNodes int, epsilon float64) (Policy, error) {
 			epsilon = 0.25
 		}
 		return &Bounded{Consistent: Consistent{vnodes: virtualNodes}, eps: epsilon}, nil
+	case "sticky":
+		if epsilon <= 0 {
+			epsilon = 0.25
+		}
+		if maxAge <= 0 {
+			maxAge = 10 * time.Second
+		}
+		return &Sticky{Consistent: Consistent{vnodes: virtualNodes}, eps: epsilon, maxAge: maxAge,
+			table: map[string]stickyEntry{}}, nil
 	}
 	return nil, fmt.Errorf("unknown policy %q", name)
 }
@@ -169,4 +180,74 @@ func (p *Bounded) Pick(clientIP string) *Backend {
 		}
 	}
 	return p.ring[i].b
+}
+
+// Sticky is our variant of bounded loads. Two changes:
+//
+//  1. The limit is checked against Load(), a ~100 ms moving average of open
+//     connections, not the instantaneous count. With short connections the
+//     instantaneous count is a small, jumpy integer and Bounded spills
+//     clients on noise, throwing away their warm backend for nothing.
+//  2. It remembers where each client went. A client that spilled keeps
+//     going to its new backend (now warm) instead of bouncing back and forth,
+//     and when a failed backend returns, its old clients don't all move back
+//     at once: an entry is only re-checked against the ring once it is
+//     maxAge old, so clients drift home one by one.
+//
+// A client still moves straight away if its backend dies or goes over the
+// limit, so a backend that slows down (and so holds more connections) sheds
+// clients even though its health check passes.
+type Sticky struct {
+	Consistent
+	eps     float64
+	maxAge  time.Duration
+	healthy []*Backend
+
+	mu    sync.Mutex
+	table map[string]stickyEntry
+}
+
+type stickyEntry struct {
+	b     *Backend
+	since time.Time
+}
+
+func (p *Sticky) Name() string { return "sticky" }
+
+func (p *Sticky) Rebuild(healthy []*Backend) {
+	p.Consistent.Rebuild(healthy)
+	p.healthy = healthy
+	// entries pointing at a backend that is down are dropped lazily in Pick
+}
+
+// limit is (1+eps) times the average smoothed load, plus one connection of
+// slack so an almost idle pool never counts as overloaded.
+func (p *Sticky) limit() float64 {
+	var total float64
+	for _, b := range p.healthy {
+		total += b.Load()
+	}
+	return (1+p.eps)*total/float64(len(p.healthy)) + 1
+}
+
+func (p *Sticky) Pick(clientIP string) *Backend {
+	limit := p.limit()
+	now := time.Now()
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if e, ok := p.table[clientIP]; ok && e.b.Up() && now.Sub(e.since) < p.maxAge && e.b.Load() < limit {
+		return e.b
+	}
+
+	i := p.home(clientIP)
+	pick := p.ring[i].b
+	for n := 0; n < len(p.ring); n++ {
+		if b := p.ring[(i+n)%len(p.ring)].b; b.Load() < limit {
+			pick = b
+			break
+		}
+	}
+	p.table[clientIP] = stickyEntry{b: pick, since: now}
+	return pick
 }

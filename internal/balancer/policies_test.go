@@ -3,6 +3,7 @@ package balancer
 import (
 	"fmt"
 	"testing"
+	"time"
 )
 
 func makePool(t *testing.T, policy string, n int) *Pool {
@@ -11,7 +12,7 @@ func makePool(t *testing.T, policy string, n int) *Pool {
 	for i := 1; i <= n; i++ {
 		bs = append(bs, &Backend{ID: fmt.Sprintf("backend-%d", i)})
 	}
-	p, err := New(policy, 100, 0.25)
+	p, err := New(policy, 100, 0.25, 10*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +41,7 @@ func TestRoundRobinIsEven(t *testing.T) {
 }
 
 func TestHashPoliciesAreSticky(t *testing.T) {
-	for _, name := range []string{"hash", "consistent", "bounded"} {
+	for _, name := range []string{"hash", "consistent", "bounded", "sticky"} {
 		p := makePool(t, name, 5)
 		for _, ip := range clients(100) {
 			first := p.Pick(ip)
@@ -93,7 +94,7 @@ func TestLeastLoadedPicksIdleBackend(t *testing.T) {
 }
 
 func TestDownBackendIsNeverPicked(t *testing.T) {
-	for _, name := range []string{"roundrobin", "hash", "leastloaded", "consistent", "bounded"} {
+	for _, name := range []string{"roundrobin", "hash", "leastloaded", "consistent", "bounded", "sticky"} {
 		p := makePool(t, name, 4)
 		dead := p.Backends()[1]
 		p.SetUp(dead, false)
@@ -130,5 +131,55 @@ func TestBoundedSpillsOverWhenFull(t *testing.T) {
 	// 10 open connections on one backend, average 2, limit ceil(1.25*11/5) = 3.
 	if got := p.Pick(ips[0]); got == home {
 		t.Fatalf("%s is over the limit but was still picked", home.ID)
+	}
+}
+
+// Sticky: same placement as consistent hashing on an idle pool; a short
+// burst of open connections doesn't move anyone (Bounded would); sustained
+// load does, and the client then stays on its new backend.
+func TestStickyIgnoresBurstsButSpillsOnLoad(t *testing.T) {
+	plain := makePool(t, "consistent", 5)
+	p := makePool(t, "sticky", 5)
+	ips := clients(200)
+	for _, ip := range ips {
+		if plain.Pick(ip).ID != p.Pick(ip).ID {
+			t.Fatalf("idle pool: sticky and consistent disagree for %s", ip)
+		}
+	}
+
+	home := p.Pick(ips[0])
+	for i := 0; i < 3; i++ {
+		home.Acquire() // a burst, but the smoothed load is still 0
+	}
+	if got := p.Pick(ips[0]); got != home {
+		t.Fatalf("moved %s on a momentary burst", ips[0])
+	}
+
+	home.setLoad(10) // sustained: average 2, limit 1.25*2+1 = 3.5
+	moved := p.Pick(ips[0])
+	if moved == home {
+		t.Fatalf("%s is over the limit but was still picked", home.ID)
+	}
+	home.setLoad(0)
+	if p.Pick(ips[0]) != moved {
+		t.Fatalf("client went straight back home instead of staying on its warm backend")
+	}
+}
+
+// When a backend comes back, its old clients don't all move back at once.
+func TestStickyNoMoveBackOnRecovery(t *testing.T) {
+	p := makePool(t, "sticky", 5)
+	ips := clients(500)
+	victim := p.Backends()[2]
+	p.SetUp(victim, false)
+	before := map[string]*Backend{}
+	for _, ip := range ips {
+		before[ip] = p.Pick(ip)
+	}
+	p.SetUp(victim, true)
+	for _, ip := range ips {
+		if p.Pick(ip) != before[ip] {
+			t.Fatalf("%s moved when %s came back", ip, victim.ID)
+		}
 	}
 }

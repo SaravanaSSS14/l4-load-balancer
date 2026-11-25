@@ -3,9 +3,11 @@
 package balancer
 
 import (
+	"math"
 	"sort"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 type Backend struct {
@@ -15,11 +17,17 @@ type Backend struct {
 	active atomic.Int64 // connections currently open through the LB
 	served atomic.Int64 // connections sent here so far
 	up     atomic.Bool
+	load   atomic.Uint64 // smoothed Active(), float64 bits; see Pool.Sample
 }
 
 func (b *Backend) Active() int64 { return b.active.Load() }
-func (b *Backend) Served() int64 { return b.served.Load() }
-func (b *Backend) Up() bool      { return b.up.Load() }
+
+// Load is a moving average of Active(), updated by Pool.Sample. It follows
+// sustained load but ignores the momentary 0-1-2 jitter of short connections.
+func (b *Backend) Load() float64     { return math.Float64frombits(b.load.Load()) }
+func (b *Backend) setLoad(v float64) { b.load.Store(math.Float64bits(v)) }
+func (b *Backend) Served() int64     { return b.served.Load() }
+func (b *Backend) Up() bool          { return b.up.Load() }
 
 // Acquire and Release bracket one proxied connection.
 func (b *Backend) Acquire() {
@@ -99,6 +107,18 @@ func (p *Pool) Pick(clientIP string) *Backend {
 		return nil
 	}
 	return p.policy.Pick(clientIP)
+}
+
+// Sample keeps every backend's Load() up to date: every interval it moves
+// the average a fraction alpha of the way towards the current open count.
+// With 10 ms and 0.1 the average follows changes over about 100 ms.
+func (p *Pool) Sample(interval time.Duration, alpha float64) {
+	for range time.Tick(interval) {
+		for _, b := range p.all {
+			l := b.Load()
+			b.setLoad(l + alpha*(float64(b.Active())-l))
+		}
+	}
 }
 
 func (p *Pool) Healthy() int {
