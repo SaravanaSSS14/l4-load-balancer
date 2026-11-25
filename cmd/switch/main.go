@@ -7,6 +7,7 @@ import (
 	"math/rand"
 	"net"
 	"net/netip"
+	"strconv"
 	"sync"
 	"time"
 
@@ -112,7 +113,7 @@ func handleTCP(clientConn net.Conn, upstreamPort int) {
 	s.conns++
 	s.mu.Unlock()
 
-	serverAddr := fmt.Sprintf("%s:%d", cfg.Switch.ServerIP, upstreamPort)
+	serverAddr := net.JoinHostPort(cfg.Switch.ServerIP, strconv.Itoa(upstreamPort))
 	serverConn, err := net.Dial("tcp", serverAddr)
 	if err != nil {
 		return
@@ -183,7 +184,6 @@ func handleTCP(clientConn net.Conn, upstreamPort int) {
 type udpSession struct {
 	clientAddr net.Addr
 	serverConn *net.UDPConn
-	lastActive time.Time
 }
 
 func serveUDP(listenAddr string, upstreamPort int) {
@@ -195,7 +195,7 @@ func serveUDP(listenAddr string, upstreamPort int) {
 	sessions := make(map[string]*udpSession)
 	var mu sync.Mutex
 
-	serverAddrStr := fmt.Sprintf("%s:%d", cfg.Switch.ServerIP, upstreamPort)
+	serverAddrStr := net.JoinHostPort(cfg.Switch.ServerIP, strconv.Itoa(upstreamPort))
 	serverUDPAddr, err := net.ResolveUDPAddr("udp", serverAddrStr)
 	if err != nil {
 		log.Fatalf("resolve server error: %v", err)
@@ -244,7 +244,6 @@ func serveUDP(listenAddr string, upstreamPort int) {
 				sess = &udpSession{
 					clientAddr: cAddr,
 					serverConn: sConn,
-					lastActive: time.Now(),
 				}
 				sessions[cAddr.String()] = sess
 
@@ -279,11 +278,10 @@ func serveUDP(listenAddr string, upstreamPort int) {
 		mu.Unlock()
 
 		if sess != nil {
-			sess.lastActive = time.Now()
 			time.AfterFunc(getDelay(region), func() {
 				srcAP := netip.MustParseAddrPort(cAddr.String())
 				// Since we are the switch, the dst is our listen addr. Using dummy.
-				dstAP := netip.MustParseAddrPort(fmt.Sprintf("%s:%d", cfg.Switch.ClientIP, upstreamPort))
+				dstAP := netip.MustParseAddrPort(net.JoinHostPort(cfg.Switch.ClientIP, strconv.Itoa(upstreamPort)))
 				proxyLine := proxyline.Format("UDP4", srcAP, dstAP)
 				payload := append([]byte(proxyLine), data...)
 				sess.serverConn.Write(payload)
