@@ -41,7 +41,7 @@ func TestRoundRobinIsEven(t *testing.T) {
 }
 
 func TestHashPoliciesAreSticky(t *testing.T) {
-	for _, name := range []string{"hash", "consistent", "bounded", "sticky", "maglev", "stickylat", "sticky2c"} {
+	for _, name := range []string{"hash", "consistent", "bounded", "sticky", "maglev", "stickylat", "sticky2c", "stickydamp"} {
 		p := makePool(t, name, 5)
 		for _, ip := range clients(100) {
 			first := p.Pick(ip)
@@ -94,7 +94,7 @@ func TestLeastLoadedPicksIdleBackend(t *testing.T) {
 }
 
 func TestDownBackendIsNeverPicked(t *testing.T) {
-	for _, name := range []string{"roundrobin", "hash", "leastloaded", "p2c", "latency", "consistent", "bounded", "sticky", "sticky2c", "stickylat", "maglev", "sticky-nosmooth", "sticky-nomemory", "sticky-neither"} {
+	for _, name := range []string{"roundrobin", "hash", "leastloaded", "p2c", "latency", "consistent", "bounded", "sticky", "sticky2c", "stickylat", "maglev", "sticky-nosmooth", "sticky-nomemory", "sticky-neither", "stickydamp"} {
 		p := makePool(t, name, 4)
 		dead := p.Backends()[1]
 		p.SetUp(dead, false)
@@ -353,5 +353,49 @@ func TestStickyNeither(t *testing.T) {
 	}
 	if p.Pick(ip) != home {
 		t.Fatal("sticky-neither has no memory: the client should go straight back home")
+	}
+}
+
+// stickydamp: a backend over the cap sheds at most one client per spillGap,
+// unless it is at twice the cap.
+func TestStickyDampLimitsSpills(t *testing.T) {
+	plain := makePool(t, "consistent", 5)
+	p := makePool(t, "stickydamp", 5)
+	byID := map[string]*Backend{}
+	for _, b := range p.Backends() {
+		byID[b.ID] = b
+	}
+	// three clients whose ring home is the same backend
+	var same []string
+	var home *Backend
+	for _, ip := range clients(500) {
+		h := byID[plain.Pick(ip).ID]
+		if home == nil {
+			home = h
+		}
+		if h == home {
+			same = append(same, ip)
+		}
+		if len(same) == 3 {
+			break
+		}
+	}
+	for _, b := range p.Backends() {
+		b.setLoad(2)
+	}
+	home.setLoad(5) // average 2.6, limit 4.25: over the cap, under twice the cap
+	if got := p.Pick(same[0]); got == home {
+		t.Fatalf("first client was not spilled from an over-cap backend")
+	}
+	if got := p.Pick(same[1]); got != home {
+		t.Fatalf("second client spilled within %v of the first", spillGap)
+	}
+	time.Sleep(spillGap + 10*time.Millisecond)
+	if got := p.Pick(same[2]); got == home {
+		t.Fatalf("no spill after the gap")
+	}
+	home.setLoad(20) // far over: average 5.6, limit 8, twice 16
+	if got := p.Pick(same[1]); got == home {
+		t.Fatalf("a backend at twice the cap kept its client")
 	}
 }

@@ -38,7 +38,7 @@ func New(name string, virtualNodes int, epsilon float64, maxAge time.Duration) (
 			epsilon = 0.25
 		}
 		return &Bounded{Consistent: Consistent{vnodes: virtualNodes}, eps: epsilon}, nil
-	case "sticky", "sticky-nosmooth", "sticky-nomemory", "sticky-neither", "sticky2c", "stickylat":
+	case "sticky", "sticky-nosmooth", "sticky-nomemory", "sticky-neither", "sticky2c", "stickylat", "stickydamp":
 		// The three suffixed names switch off one or both of sticky's
 		// changes; they exist only for the ablation experiment.
 		if epsilon <= 0 {
@@ -48,11 +48,12 @@ func New(name string, virtualNodes int, epsilon float64, maxAge time.Duration) (
 			maxAge = 10 * time.Second
 		}
 		return &Sticky{Consistent: Consistent{vnodes: virtualNodes}, eps: epsilon, maxAge: maxAge,
-			table: map[string]stickyEntry{}, name: name,
-			smooth:    name == "sticky" || name == "sticky-nomemory" || name == "sticky2c" || name == "stickylat",
-			memory:    name == "sticky" || name == "sticky-nosmooth" || name == "sticky2c" || name == "stickylat",
+			table: map[string]stickyEntry{}, name: name, lastSpill: map[*Backend]time.Time{},
+			smooth:    name == "sticky" || name == "sticky-nomemory" || name == "sticky2c" || name == "stickylat" || name == "stickydamp",
+			memory:    name == "sticky" || name == "sticky-nosmooth" || name == "sticky2c" || name == "stickylat" || name == "stickydamp",
 			twoChoice: name == "sticky2c" || name == "stickylat",
-			slowAware: name == "stickylat"}, nil
+			slowAware: name == "stickylat",
+			damped:    name == "stickydamp"}, nil
 	}
 	return nil, fmt.Errorf("unknown policy %q", name)
 }
@@ -377,6 +378,9 @@ type Sticky struct {
 	memory    bool // remember where each client went
 	twoChoice bool // spill to the less loaded of two candidates, not the next on the ring
 	slowAware bool // weight each backend's load by how slow it is compared with the others
+	damped    bool // each backend sheds at most one client per spillGap (stickydamp)
+
+	lastSpill map[*Backend]time.Time
 
 	// set at the start of each Pick when slowAware: average connection time
 	// over the healthy backends that have any
@@ -437,6 +441,53 @@ func (p *Sticky) limit() float64 {
 	return (1+p.eps)*total/float64(len(p.healthy)) + 1
 }
 
+// spillGap is how often a stickydamp backend may push a client away. Under
+// sticky, a backend over the cap sheds every client that arrives; each moved
+// client is a cache miss somewhere else, which can push that backend over in
+// turn (the feedback loop we saw at high load). Shedding at most one client
+// per gap lets the cap act on sustained overload without the cascade.
+const spillGap = 100 * time.Millisecond
+
+// maySpill reports whether b may shed a client now, and uses up its turn if
+// so. A backend at twice the limit always may: that is real trouble (a dead
+// or very slow backend), not something to smooth over.
+func (p *Sticky) maySpill(b *Backend, now time.Time, limit float64) bool {
+	if p.load(b) >= 2*limit || now.Sub(p.lastSpill[b]) >= spillGap {
+		p.lastSpill[b] = now
+		return true
+	}
+	return false
+}
+
+// pickDamped is sticky with a spill budget: the client stays on its current
+// backend (remembered, else its ring home) unless that backend is over the
+// cap *and* has not shed a client in the last spillGap.
+func (p *Sticky) pickDamped(clientIP string, limit float64, now time.Time) *Backend {
+	i := p.home(clientIP)
+	cur := p.ring[i].b
+	e, remembered := p.table[clientIP]
+	if remembered && e.b.Up() && now.Sub(e.since) < p.maxAge {
+		cur = e.b
+	} else {
+		remembered = false
+	}
+	if p.load(cur) < limit || !p.maySpill(cur, now, limit) {
+		if !remembered {
+			p.table[clientIP] = stickyEntry{b: cur, since: now}
+		}
+		return cur
+	}
+	pick := cur
+	for n := 0; n < len(p.ring); n++ {
+		if b := p.ring[(i+n)%len(p.ring)].b; b != cur && p.load(b) < limit {
+			pick = b
+			break
+		}
+	}
+	p.table[clientIP] = stickyEntry{b: pick, since: now}
+	return pick
+}
+
 func (p *Sticky) Pick(clientIP string) *Backend {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -445,6 +496,9 @@ func (p *Sticky) Pick(clientIP string) *Backend {
 	}
 	limit := p.limit()
 	now := time.Now()
+	if p.damped {
+		return p.pickDamped(clientIP, limit, now)
+	}
 
 	if e, ok := p.table[clientIP]; p.memory && ok && e.b.Up() && now.Sub(e.since) < p.maxAge && p.load(e.b) < limit {
 		return e.b
