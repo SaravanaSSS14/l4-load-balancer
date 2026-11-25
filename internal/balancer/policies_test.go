@@ -94,7 +94,7 @@ func TestLeastLoadedPicksIdleBackend(t *testing.T) {
 }
 
 func TestDownBackendIsNeverPicked(t *testing.T) {
-	for _, name := range []string{"roundrobin", "hash", "leastloaded", "consistent", "bounded", "sticky"} {
+	for _, name := range []string{"roundrobin", "hash", "leastloaded", "p2c", "consistent", "bounded", "sticky"} {
 		p := makePool(t, name, 4)
 		dead := p.Backends()[1]
 		p.SetUp(dead, false)
@@ -209,5 +209,28 @@ func TestStickyAblationVariants(t *testing.T) {
 	}
 	if q.Pick(ips[0]) == home {
 		t.Fatal("sticky-nosmooth should react to the instantaneous count")
+	}
+}
+
+// With two backends, P2C always sees both, so it must pick the idle one; with
+// many, it spreads connections roughly evenly.
+func TestTwoChoices(t *testing.T) {
+	p := makePool(t, "p2c", 2)
+	busy := p.Backends()[0]
+	busy.Acquire()
+	for i := 0; i < 50; i++ {
+		if p.Pick("") == busy {
+			t.Fatal("p2c picked the busier of two backends")
+		}
+	}
+	q := makePool(t, "p2c", 5)
+	count := map[string]int{}
+	for i := 0; i < 5000; i++ {
+		count[q.Pick("").ID]++
+	}
+	for id, c := range count {
+		if c < 700 || c > 1300 {
+			t.Fatalf("%s got %d of 5000", id, c)
+		}
 	}
 }

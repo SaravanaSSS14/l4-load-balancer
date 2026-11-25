@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"math"
+	"math/rand/v2"
 	"sort"
 	"strconv"
 	"sync"
@@ -24,6 +25,8 @@ func New(name string, virtualNodes int, epsilon float64, maxAge time.Duration) (
 		return &ModHash{}, nil
 	case "leastloaded", "ll":
 		return &LeastLoaded{}, nil
+	case "p2c":
+		return &TwoChoices{}, nil
 	case "consistent", "ch":
 		return &Consistent{vnodes: virtualNodes}, nil
 	case "bounded":
@@ -108,6 +111,33 @@ func (p *LeastLoaded) Pick(string) *Backend {
 		}
 	}
 	return best
+}
+
+// TwoChoices is "power of two choices" (Mitzenmacher, 2001): look at two
+// backends picked at random and send the connection to the one with fewer
+// open connections. Almost as good as scanning every backend, and what
+// Envoy's least-request balancer does by default.
+type TwoChoices struct {
+	healthy []*Backend
+}
+
+func (p *TwoChoices) Name() string               { return "p2c" }
+func (p *TwoChoices) Rebuild(healthy []*Backend) { p.healthy = healthy }
+func (p *TwoChoices) Pick(string) *Backend {
+	n := len(p.healthy)
+	a := p.healthy[rand.IntN(n)]
+	if n == 1 {
+		return a
+	}
+	i := rand.IntN(n - 1)
+	b := p.healthy[i]
+	if b == a {
+		b = p.healthy[n-1]
+	}
+	if b.Active() < a.Active() {
+		return b
+	}
+	return a
 }
 
 // Consistent is a hash ring with virtual nodes. When a backend leaves, only
