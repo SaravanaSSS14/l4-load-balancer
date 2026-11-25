@@ -42,7 +42,7 @@ func main() {
 	go serveUDP(fmt.Sprintf(":%d", cfg.Server.UDPPort), cfg.Server.UDPPort)
 
 	log.Printf("Switch running. Client IP: %s, Server IP: %s", cfg.Switch.ClientIP, cfg.Switch.ServerIP)
-	
+
 	go func() {
 		ticker := time.NewTicker(5 * time.Second)
 		for range ticker.C {
@@ -59,7 +59,7 @@ func main() {
 			log.Println("--------------------")
 		}
 	}()
-	
+
 	select {}
 }
 
@@ -106,7 +106,7 @@ func handleTCP(clientConn net.Conn, upstreamPort int) {
 		log.Printf("unknown src ip %s", srcIPStr)
 		return
 	}
-	
+
 	s := getStats(region.Name)
 	s.mu.Lock()
 	s.conns++
@@ -261,14 +261,14 @@ func serveUDP(listenAddr string, upstreamPort int) {
 							sConn.Close()
 							return
 						}
-						
+
 						sdata := make([]byte, sn)
 						copy(sdata, sbuf[:sn])
-						
+
 						if rand.Float64() < r.Loss {
 							continue // drop
 						}
-						
+
 						time.AfterFunc(getDelay(r), func() {
 							clientConn.WriteTo(sdata, s.clientAddr)
 						})

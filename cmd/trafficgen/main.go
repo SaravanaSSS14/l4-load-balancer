@@ -21,15 +21,15 @@ import (
 )
 
 type Record struct {
-	ts      int64
-	region  string
+	ts       int64
+	region   string
 	clientIP string
-	proto   string
-	reqID   string
-	key     int
-	latency int64
-	outcome string
-	seenIP  string
+	proto    string
+	reqID    string
+	key      int
+	latency  int64
+	outcome  string
+	seenIP   string
 }
 
 func main() {
@@ -48,7 +48,7 @@ func main() {
 
 	records := make(chan Record, 10000)
 	var allRecords []Record
-	
+
 	var readerWg sync.WaitGroup
 	readerWg.Add(1)
 	go func() {
@@ -62,7 +62,7 @@ func main() {
 
 	var wg sync.WaitGroup
 	var inflightWg sync.WaitGroup
-	
+
 	ctx, cancel := context.WithTimeout(context.Background(), cfg.Traffic.Duration)
 	defer cancel()
 
@@ -85,40 +85,40 @@ func runRegion(ctx context.Context, cfg *config.Config, region config.Region, re
 
 	r := rand.New(rand.NewSource(cfg.Traffic.Seed + int64(len(region.Name))))
 	z := zipf.New(cfg.Traffic.Keys, cfg.Traffic.ZipfAlpha)
-	
+
 	// Create alias list (we won't bind them if they don't exist locally, just use as src in logic or bind if possible)
 	// We'll skip actually binding to the local interface unless it exists, but we can set LocalAddr and hope for the best.
-	// For testing on mac without full net setup, we might fail to bind. 
+	// For testing on mac without full net setup, we might fail to bind.
 	// To make this robust, we'll try to bind, if it fails, we fall back to nil (default IP).
-	
+
 	rate := cfg.Traffic.RatePerRegion
 	var reqNum uint64
-	
+
 	for {
 		gap := rand.ExpFloat64() / rate
-		
+
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(time.Duration(gap * float64(time.Second))):
 		}
-		
+
 		reqNum++
 		key := z.Sample(r)
-		
+
 		h := fnv.New32a()
 		h.Write([]byte(fmt.Sprintf("%d", key)))
 		aliasIdx := int(h.Sum32()) % region.Clients
-		
+
 		// 10.10.x.y where x=region_id, y=aliasIdx+1
 		// For simplicity, we just format the IP based on CIDR
 		base := region.Prefix().Addr().As4()
 		clientIP := fmt.Sprintf("%d.%d.%d.%d", base[0], base[1], base[2], aliasIdx+1)
-		
+
 		p := r.Float64()
 		proto := "tcp"
 		if p > cfg.Traffic.Mix["tcp"] {
-			if p > cfg.Traffic.Mix["tcp"] + cfg.Traffic.Mix["udp"] {
+			if p > cfg.Traffic.Mix["tcp"]+cfg.Traffic.Mix["udp"] {
 				proto = "http"
 			} else {
 				proto = "udp"
@@ -152,7 +152,7 @@ func sendRequest(cfg *config.Config, region config.Region, clientIP string, prot
 		Timeout:   cfg.Traffic.Timeout,
 		LocalAddr: clientAddr,
 	}
-	
+
 	switch proto {
 	case "tcp":
 		conn, err := dialer.Dial("tcp", fmt.Sprintf("%s:%d", cfg.Switch.ClientIP, cfg.Server.TCPPort))
@@ -234,7 +234,7 @@ func sendRequest(cfg *config.Config, region config.Region, clientIP string, prot
 
 func printSummary(cfg *config.Config, records []Record) {
 	fmt.Println("\n=== Traffic Summary ===")
-	
+
 	// by region and proto
 	type stat struct {
 		sent, ok, timeout int
@@ -242,7 +242,7 @@ func printSummary(cfg *config.Config, records []Record) {
 	}
 	stats := make(map[string]map[string]*stat)
 	keyCounts := make(map[int]int)
-	
+
 	for _, r := range records {
 		if stats[r.region] == nil {
 			stats[r.region] = make(map[string]*stat)
@@ -250,7 +250,7 @@ func printSummary(cfg *config.Config, records []Record) {
 		if stats[r.region][r.proto] == nil {
 			stats[r.region][r.proto] = &stat{}
 		}
-		
+
 		s := stats[r.region][r.proto]
 		s.sent++
 		if r.outcome == "ok" {
@@ -261,7 +261,7 @@ func printSummary(cfg *config.Config, records []Record) {
 		}
 		keyCounts[r.key]++
 	}
-	
+
 	for _, reg := range cfg.Regions {
 		fmt.Printf("Region: %s\n", reg.Name)
 		for _, proto := range []string{"tcp", "udp", "http"} {
@@ -270,26 +270,26 @@ func printSummary(cfg *config.Config, records []Record) {
 				continue
 			}
 			sort.Slice(s.latencies, func(i, j int) bool { return s.latencies[i] < s.latencies[j] })
-			
+
 			p50, p95, p99 := int64(0), int64(0), int64(0)
 			if len(s.latencies) > 0 {
 				p50 = s.latencies[int(0.50*float64(len(s.latencies)))]
 				p95 = s.latencies[int(0.95*float64(len(s.latencies)))]
 				p99 = s.latencies[int(0.99*float64(len(s.latencies)))]
 			}
-			
+
 			fmt.Printf("  %-4s: Sent %4d | OK %4d | TO %4d | p50 %4d ms | p95 %4d ms | p99 %4d ms\n",
 				proto, s.sent, s.ok, s.timeout, p50, p95, p99)
 		}
 	}
-	
+
 	type kc struct{ key, count int }
 	var kcs []kc
 	for k, c := range keyCounts {
 		kcs = append(kcs, kc{k, c})
 	}
 	sort.Slice(kcs, func(i, j int) bool { return kcs[i].count > kcs[j].count })
-	
+
 	fmt.Printf("\nTop 5 Keys (Total reqs: %d):\n", len(records))
 	for i := 0; i < 5 && i < len(kcs); i++ {
 		share := float64(kcs[i].count) / float64(len(records)) * 100

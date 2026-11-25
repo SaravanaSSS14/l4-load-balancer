@@ -22,7 +22,7 @@ func Parse(line string) (proto string, src, dst netip.AddrPort, err error) {
 		return "", netip.AddrPort{}, netip.AddrPort{}, fmt.Errorf("invalid PROXY line")
 	}
 	proto = parts[1]
-	
+
 	srcAddr, err := netip.ParseAddr(parts[2])
 	if err != nil {
 		return "", netip.AddrPort{}, netip.AddrPort{}, fmt.Errorf("invalid src IP: %v", err)
@@ -31,7 +31,7 @@ func Parse(line string) (proto string, src, dst netip.AddrPort, err error) {
 	if err != nil {
 		return "", netip.AddrPort{}, netip.AddrPort{}, fmt.Errorf("invalid dst IP: %v", err)
 	}
-	
+
 	var sport, dport uint16
 	if _, err := fmt.Sscanf(parts[4], "%d", &sport); err != nil {
 		return "", netip.AddrPort{}, netip.AddrPort{}, fmt.Errorf("invalid src port: %v", err)
@@ -39,7 +39,7 @@ func Parse(line string) (proto string, src, dst netip.AddrPort, err error) {
 	if _, err := fmt.Sscanf(parts[5], "%d", &dport); err != nil {
 		return "", netip.AddrPort{}, netip.AddrPort{}, fmt.Errorf("invalid dst port: %v", err)
 	}
-	
+
 	src = netip.AddrPortFrom(srcAddr, sport)
 	dst = netip.AddrPortFrom(dstAddr, dport)
 	return proto, src, dst, nil
@@ -55,20 +55,20 @@ func (l *Listener) Accept() (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	
+
 	br := bufio.NewReader(conn)
 	line, err := br.ReadString('\n')
 	if err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("failed to read PROXY line: %v", err)
 	}
-	
+
 	_, src, _, err := Parse(line)
 	if err != nil {
 		conn.Close()
 		return nil, err
 	}
-	
+
 	return &proxyConn{
 		Conn: conn,
 		r:    br,

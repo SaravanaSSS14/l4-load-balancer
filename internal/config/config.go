@@ -45,14 +45,14 @@ func (r *Region) Prefix() netip.Prefix {
 }
 
 type TrafficConfig struct {
-	Duration      time.Duration   `yaml:"duration"`
-	RatePerRegion float64         `yaml:"rate_per_region"`
-	Keys          int             `yaml:"keys"`
-	ZipfAlpha     float64         `yaml:"zipf_alpha"`
+	Duration      time.Duration      `yaml:"duration"`
+	RatePerRegion float64            `yaml:"rate_per_region"`
+	Keys          int                `yaml:"keys"`
+	ZipfAlpha     float64            `yaml:"zipf_alpha"`
 	Mix           map[string]float64 `yaml:"mix"`
-	Timeout       time.Duration   `yaml:"timeout"`
-	Seed          int64           `yaml:"seed"`
-	Output        string          `yaml:"output"`
+	Timeout       time.Duration      `yaml:"timeout"`
+	Seed          int64              `yaml:"seed"`
+	Output        string             `yaml:"output"`
 }
 
 func Load(path string) (*Config, error) {

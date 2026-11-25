@@ -24,7 +24,7 @@ func main() {
 	if sid := os.Getenv("SERVER_ID"); sid != "" {
 		serverID = sid
 	}
-	
+
 	os.MkdirAll("/results", 0755)
 	f, err := os.OpenFile("/results/server.csv", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0666)
 	if err != nil {
@@ -32,7 +32,7 @@ func main() {
 	}
 	csvFile = f
 	defer csvFile.Close()
-	
+
 	// Write CSV header if empty
 	stat, _ := csvFile.Stat()
 	if stat != nil && stat.Size() == 0 {
@@ -58,10 +58,10 @@ func serveTCP(addr string) {
 	if err != nil {
 		log.Fatalf("tcp listen error: %v", err)
 	}
-	
+
 	pln := &proxyline.Listener{Listener: ln}
 	log.Printf("Listening TCP on %s", addr)
-	
+
 	for {
 		conn, err := pln.Accept()
 		if err != nil {
@@ -73,14 +73,14 @@ func serveTCP(addr string) {
 
 func handleTCP(conn net.Conn) {
 	defer conn.Close()
-	
+
 	br := bufio.NewReader(conn)
 	// Expecting: REQ <req_id> <key> <region> <send_unix_ns>\n
 	line, err := br.ReadString('\n')
 	if err != nil {
 		return
 	}
-	
+
 	line = strings.TrimSpace(line)
 	parts := strings.Split(line, " ")
 	if len(parts) >= 4 && parts[0] == "REQ" {
@@ -89,7 +89,7 @@ func handleTCP(conn net.Conn) {
 		if host, _, err := net.SplitHostPort(srcIP); err == nil {
 			srcIP = host
 		}
-		
+
 		logRequest("tcp", srcIP, region, key, reqID)
 		fmt.Fprintf(conn, "RESP %s %s %s %s\n", reqID, key, serverID, srcIP)
 	}
@@ -101,27 +101,27 @@ func serveUDP(addr string) {
 		log.Fatalf("udp listen error: %v", err)
 	}
 	log.Printf("Listening UDP on %s", addr)
-	
+
 	buf := make([]byte, 2048)
 	for {
 		n, clientAddr, err := pc.ReadFrom(buf)
 		if err != nil {
 			continue
 		}
-		
+
 		data := buf[:n]
 		_, src, _, payload, err := proxyline.ReadUDPProxy(data)
 		if err != nil {
 			continue
 		}
-		
+
 		srcIP := src.Addr().String()
 		line := strings.TrimSpace(string(payload))
 		parts := strings.Split(line, " ")
 		if len(parts) >= 4 && parts[0] == "REQ" {
 			reqID, key, region := parts[1], parts[2], parts[3]
 			logRequest("udp", srcIP, region, key, reqID)
-			
+
 			resp := fmt.Sprintf("RESP %s %s %s %s\n", reqID, key, serverID, srcIP)
 			pc.WriteTo([]byte(resp), clientAddr) // Reply to switch (it proxies back)
 		}
@@ -134,22 +134,22 @@ func serveHTTP(addr string) {
 		key := strings.TrimPrefix(r.URL.Path, "/key/")
 		reqID := r.URL.Query().Get("req")
 		region := r.URL.Query().Get("region")
-		
+
 		srcIP := r.RemoteAddr
 		if host, _, err := net.SplitHostPort(srcIP); err == nil {
 			srcIP = host
 		}
-		
+
 		logRequest("http", srcIP, region, key, reqID)
 		fmt.Fprintf(w, "RESP %s %s %s %s\n", reqID, key, serverID, srcIP)
 	})
-	
+
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		log.Fatalf("http listen error: %v", err)
 	}
 	pln := &proxyline.Listener{Listener: ln}
-	
+
 	log.Printf("Listening HTTP on %s", addr)
 	http.Serve(pln, mux)
 }
