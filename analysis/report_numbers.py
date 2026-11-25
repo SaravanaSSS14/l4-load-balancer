@@ -53,9 +53,9 @@ class Out:
 
 
 def sci(p):
-    """0.00012 -> $1.2\times10^{-4}$"""
+    """0.00012 -> 1.2\times10^{-4} (to be used inside math mode)"""
     mant, exp = f"{p:.1e}".split("e")
-    return f"${mant}\\times10^{{{int(exp)}}}$"
+    return f"{mant}\\times10^{{{int(exp)}}}"
 
 
 def main():
