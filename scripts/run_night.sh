@@ -2,10 +2,11 @@
 # The overnight runs, most valuable first, with a hard stop. Resumable.
 #   0. the three newest policies (sticky2c, latency, maglev) over the grid (2 trials),
 #      the gray failure (3 trials) and the load sweep up to 3,600 req/s
-#   1. trials 4-5 of the main sweep (the 5 trials the proposal promised)
-#   2. heavy hitter: one client sends 30 % of all traffic (alpha 1.0)
-#   3. pool size 10 without churn and with churn every 15 s (2 trials)
-#   4. 5-minute runs under churn for four policies, to check run length
+#   1. trials 4-5 of the main sweep (the 5 trials the proposal promised;
+#      roughly halves every confidence interval)
+#   2. 5-minute runs under churn for four policies, to check run length
+#   3. heavy hitter: one client sends 30 % of all traffic (alpha 1.0)
+#   4. pool size 10 without churn and with churn every 15 s (2 trials)
 #   5. P2C over the whole skew x churn grid (3 trials)
 # (Load beyond 4,800 req/s is left out: at that point the test bed itself,
 # not the backends, uses most of the 16 cores, so it would measure the
@@ -62,7 +63,15 @@ POLICIES="sticky2c latency maglev" RATES="300 450 600 900" TRIALS=2 scripts/run_
 TRIALS=5 scripts/run_sweep.sh results/sweep
 POLICIES=sticky TRIALS=5 scripts/run_sweep.sh results/sweep
 
-# 2. heavy hitter
+# 2. long runs under churn
+for p in hash consistent sticky leastloaded; do
+	dir=results/ext_long/${p}_c5
+	[ -f "$dir/summary.json" ] && continue
+	mkdir -p "$dir"
+	config configs/sweep.yaml "$p" 1.0 1 300s > "$dir/run.yaml"
+	run "$dir" "$dir/run.yaml" 5
+done
+# 3. heavy hitter
 for t in 1 2; do
 	for p in $all; do
 		dir=results/ext_heavy/${p}_t$t
@@ -73,7 +82,7 @@ for t in 1 2; do
 	done
 done
 
-# 3. ten backends, the churn levels not yet covered
+# 4. ten backends, the churn levels not yet covered
 export COMPOSE_PROFILES=ten
 for t in 1 2; do
 	for churn in 0 15; do
@@ -89,14 +98,6 @@ done
 docker compose down --remove-orphans > /dev/null 2>&1 || true
 unset COMPOSE_PROFILES
 
-# 4. long runs under churn
-for p in hash consistent sticky leastloaded; do
-	dir=results/ext_long/${p}_c5
-	[ -f "$dir/summary.json" ] && continue
-	mkdir -p "$dir"
-	config configs/sweep.yaml "$p" 1.0 1 300s > "$dir/run.yaml"
-	run "$dir" "$dir/run.yaml" 5
-done
 # 5. P2C over the grid
 in_time
 POLICIES=p2c TRIALS=3 scripts/run_sweep.sh results/sweep
