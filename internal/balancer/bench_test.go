@@ -11,7 +11,7 @@ import (
 func BenchmarkPick(b *testing.B) {
 	ips := clients(80)
 	for _, n := range []int{5, 10, 50} {
-		for _, name := range []string{"roundrobin", "hash", "leastloaded", "p2c", "consistent", "bounded", "sticky"} {
+		for _, name := range []string{"roundrobin", "hash", "leastloaded", "p2c", "latency", "consistent", "bounded", "sticky", "sticky2c"} {
 			b.Run(fmt.Sprintf("%s/%d", name, n), func(b *testing.B) {
 				var bs []*Backend
 				for i := 1; i <= n; i++ {

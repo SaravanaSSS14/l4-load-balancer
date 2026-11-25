@@ -24,7 +24,7 @@ TIMEOUT_MS = 2000
 WARMUP_MS = 2000
 P99_SLO = 100
 FAIL_SLO = 0.01
-ORDER = ["roundrobin", "hash", "leastloaded", "p2c", "consistent", "bounded", "sticky"]
+ORDER = ["roundrobin", "hash", "leastloaded", "p2c", "latency", "consistent", "bounded", "sticky", "sticky2c"]
 
 
 def one(d):

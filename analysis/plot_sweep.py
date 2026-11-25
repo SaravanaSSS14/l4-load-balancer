@@ -36,6 +36,8 @@ LABELS = {
     "consistent": "Consistent",
     "bounded": "Bounded CH",
     "sticky": "Sticky bounded",
+    "sticky2c": "Sticky 2-choice",
+    "latency": "Latency P2C",
 }
 # Fixed categorical order, one colour per policy everywhere. Markers and
 # hatches carry identity too, so the figures survive grayscale printing.
@@ -47,9 +49,11 @@ COLORS = {
     "bounded": "#e87ba4",
     "sticky": "#008300",
     "p2c": "#6250d6",
+    "latency": "#e34948",
+    "sticky2c": "#0ca30c",
 }
-MARKERS = {"roundrobin": "o", "hash": "s", "leastloaded": "^", "consistent": "D", "bounded": "v", "sticky": "P", "p2c": "X"}
-HATCHES = {"roundrobin": "", "hash": "////", "leastloaded": "....", "consistent": "\\\\\\\\", "bounded": "xx", "sticky": "++", "p2c": "oo"}
+MARKERS = {"roundrobin": "o", "hash": "s", "leastloaded": "^", "consistent": "D", "bounded": "v", "sticky": "P", "p2c": "X", "latency": "*", "sticky2c": "h"}
+HATCHES = {"roundrobin": "", "hash": "////", "leastloaded": "....", "consistent": "\\\\\\\\", "bounded": "xx", "sticky": "++", "p2c": "oo", "latency": "--", "sticky2c": "||"}
 CHURN_LABELS = {0: "no churn", 15: "every 15 s", 5: "every 5 s"}
 
 INK = "#0b0b0b"

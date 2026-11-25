@@ -27,6 +27,8 @@ func New(name string, virtualNodes int, epsilon float64, maxAge time.Duration) (
 		return &LeastLoaded{}, nil
 	case "p2c":
 		return &TwoChoices{}, nil
+	case "latency":
+		return &LatencyTwoChoices{}, nil
 	case "consistent", "ch":
 		return &Consistent{vnodes: virtualNodes}, nil
 	case "bounded":
@@ -34,7 +36,7 @@ func New(name string, virtualNodes int, epsilon float64, maxAge time.Duration) (
 			epsilon = 0.25
 		}
 		return &Bounded{Consistent: Consistent{vnodes: virtualNodes}, eps: epsilon}, nil
-	case "sticky", "sticky-nosmooth", "sticky-nomemory", "sticky-neither":
+	case "sticky", "sticky-nosmooth", "sticky-nomemory", "sticky-neither", "sticky2c":
 		// The three suffixed names switch off one or both of sticky's
 		// changes; they exist only for the ablation experiment.
 		if epsilon <= 0 {
@@ -45,8 +47,9 @@ func New(name string, virtualNodes int, epsilon float64, maxAge time.Duration) (
 		}
 		return &Sticky{Consistent: Consistent{vnodes: virtualNodes}, eps: epsilon, maxAge: maxAge,
 			table: map[string]stickyEntry{}, name: name,
-			smooth: name == "sticky" || name == "sticky-nomemory",
-			memory: name == "sticky" || name == "sticky-nosmooth"}, nil
+			smooth:    name == "sticky" || name == "sticky-nomemory" || name == "sticky2c",
+			memory:    name == "sticky" || name == "sticky-nosmooth" || name == "sticky2c",
+			twoChoice: name == "sticky2c"}, nil
 	}
 	return nil, fmt.Errorf("unknown policy %q", name)
 }
@@ -111,6 +114,79 @@ func (p *LeastLoaded) Pick(string) *Backend {
 		}
 	}
 	return best
+}
+
+// spill is sticky2c's way out of an overloaded home backend. Walking on
+// round the ring sends every client of a hot backend to the same neighbour,
+// which then overloads in turn (we measured this "herding" at high load).
+// Instead each client has two candidates — the next different backend after
+// its home, and its own second position on the ring — and takes the less
+// loaded one. Both are fixed per client, so a spilled client still lands in
+// the same place next time. If both are over the cap, fall back to the walk.
+func (p *Sticky) spill(clientIP string, i int, limit float64) *Backend {
+	home := p.ring[i].b
+	next := func(j int) *Backend {
+		for n := 1; n <= len(p.ring); n++ {
+			if b := p.ring[(j+n)%len(p.ring)].b; b != home {
+				return b
+			}
+		}
+		return home
+	}
+	a := next(i)
+	j := p.home(clientIP + "#2")
+	b := p.ring[j].b
+	if b == home {
+		b = next(j)
+	}
+	best := a
+	if p.load(b) < p.load(a) {
+		best = b
+	}
+	if p.load(best) < limit {
+		return best
+	}
+	for n := 1; n < len(p.ring); n++ {
+		if c := p.ring[(i+n)%len(p.ring)].b; p.load(c) < limit {
+			return c
+		}
+	}
+	return home
+}
+
+// LatencyTwoChoices picks two backends at random and sends the connection
+// to the one with the lower expected cost: average connection time × (open
+// connections + 1). The same idea as Finagle's and Linkerd's "peak EWMA"
+// balancers; included as the latency-aware baseline for slow backends.
+type LatencyTwoChoices struct {
+	healthy []*Backend
+}
+
+func (p *LatencyTwoChoices) Name() string               { return "latency" }
+func (p *LatencyTwoChoices) Rebuild(healthy []*Backend) { p.healthy = healthy }
+
+func cost(b *Backend) float64 {
+	lat := b.Latency()
+	if lat == 0 {
+		lat = 1 // no data yet: treat as fast so it gets tried
+	}
+	return lat * float64(b.Active()+1)
+}
+
+func (p *LatencyTwoChoices) Pick(string) *Backend {
+	n := len(p.healthy)
+	a := p.healthy[rand.IntN(n)]
+	if n == 1 {
+		return a
+	}
+	b := p.healthy[rand.IntN(n-1)]
+	if b == a {
+		b = p.healthy[n-1]
+	}
+	if cost(b) < cost(a) {
+		return b
+	}
+	return a
 }
 
 // TwoChoices is "power of two choices" (Mitzenmacher, 2001): look at two
@@ -240,9 +316,10 @@ type Sticky struct {
 	mu    sync.Mutex
 	table map[string]stickyEntry
 
-	name   string
-	smooth bool // check the cap against Load() rather than Active()
-	memory bool // remember where each client went
+	name      string
+	smooth    bool // check the cap against Load() rather than Active()
+	memory    bool // remember where each client went
+	twoChoice bool // spill to the less loaded of two candidates, not the next on the ring
 }
 
 type stickyEntry struct {
@@ -287,10 +364,14 @@ func (p *Sticky) Pick(clientIP string) *Backend {
 
 	i := p.home(clientIP)
 	pick := p.ring[i].b
-	for n := 0; n < len(p.ring); n++ {
-		if b := p.ring[(i+n)%len(p.ring)].b; p.load(b) < limit {
-			pick = b
-			break
+	if p.twoChoice && p.load(pick) >= limit {
+		pick = p.spill(clientIP, i, limit)
+	} else {
+		for n := 0; n < len(p.ring); n++ {
+			if b := p.ring[(i+n)%len(p.ring)].b; p.load(b) < limit {
+				pick = b
+				break
+			}
 		}
 	}
 	if p.memory {
