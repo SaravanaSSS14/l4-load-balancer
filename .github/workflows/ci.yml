@@ -17,8 +17,10 @@ jobs:
         run: test -z "$(gofmt -l .)"
       - name: vet
         run: go vet ./...
-      - name: test
-        run: go test ./...
+      - name: test (with the race detector)
+        run: go test -race ./...
+      - name: policy benchmarks
+        run: go test -run '^$' -bench . -benchtime 200ms ./internal/balancer
       - name: scripts parse
         run: for f in scripts/*.sh; do bash -n "$f"; done
       - uses: actions/setup-python@v5

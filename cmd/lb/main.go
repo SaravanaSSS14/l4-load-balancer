@@ -156,6 +156,8 @@ func handleTCP(client net.Conn, port int) {
 	defer server.Close()
 	b.Acquire()
 	defer b.Release()
+	start := time.Now()
+	defer func() { b.Observe(time.Since(start)) }()
 
 	// Pass the PROXY line on so the backend still sees the real client.
 	if _, err := io.WriteString(server, line); err != nil {

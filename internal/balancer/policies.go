@@ -27,6 +27,10 @@ func New(name string, virtualNodes int, epsilon float64, maxAge time.Duration) (
 		return &LeastLoaded{}, nil
 	case "p2c":
 		return &TwoChoices{}, nil
+	case "latency":
+		return &LatencyTwoChoices{}, nil
+	case "maglev":
+		return &Maglev{size: 65537}, nil
 	case "consistent", "ch":
 		return &Consistent{vnodes: virtualNodes}, nil
 	case "bounded":
@@ -34,7 +38,7 @@ func New(name string, virtualNodes int, epsilon float64, maxAge time.Duration) (
 			epsilon = 0.25
 		}
 		return &Bounded{Consistent: Consistent{vnodes: virtualNodes}, eps: epsilon}, nil
-	case "sticky", "sticky-nosmooth", "sticky-nomemory", "sticky-neither":
+	case "sticky", "sticky-nosmooth", "sticky-nomemory", "sticky-neither", "sticky2c", "stickylat":
 		// The three suffixed names switch off one or both of sticky's
 		// changes; they exist only for the ablation experiment.
 		if epsilon <= 0 {
@@ -45,8 +49,10 @@ func New(name string, virtualNodes int, epsilon float64, maxAge time.Duration) (
 		}
 		return &Sticky{Consistent: Consistent{vnodes: virtualNodes}, eps: epsilon, maxAge: maxAge,
 			table: map[string]stickyEntry{}, name: name,
-			smooth: name == "sticky" || name == "sticky-nomemory",
-			memory: name == "sticky" || name == "sticky-nosmooth"}, nil
+			smooth:    name == "sticky" || name == "sticky-nomemory" || name == "sticky2c" || name == "stickylat",
+			memory:    name == "sticky" || name == "sticky-nosmooth" || name == "sticky2c" || name == "stickylat",
+			twoChoice: name == "sticky2c" || name == "stickylat",
+			slowAware: name == "stickylat"}, nil
 	}
 	return nil, fmt.Errorf("unknown policy %q", name)
 }
@@ -111,6 +117,132 @@ func (p *LeastLoaded) Pick(string) *Backend {
 		}
 	}
 	return best
+}
+
+// Maglev is the lookup table from Google's Maglev load balancer (Eisenbud
+// et al., NSDI 2016). Each backend gets its own pseudo-random permutation of
+// the table's slots (from an offset and a step derived from its name); the
+// backends then take turns claiming their next free preferred slot until the
+// table is full. Every backend ends up with almost exactly size/N slots, so
+// load is spread far more evenly than on a ring with a few virtual nodes,
+// and when a backend leaves, most slots keep their owner. A client is looked
+// up at table[hash(client) mod size].
+type Maglev struct {
+	size  int // a prime, much larger than the number of backends
+	table []*Backend
+}
+
+func (p *Maglev) Name() string { return "maglev" }
+
+func (p *Maglev) Rebuild(healthy []*Backend) {
+	m := uint64(p.size)
+	n := len(healthy)
+	if n == 0 {
+		p.table = nil
+		return
+	}
+	offset := make([]uint64, n)
+	skip := make([]uint64, n)
+	next := make([]uint64, n)
+	for i, b := range healthy {
+		offset[i] = hash64(b.ID+"#offset") % m
+		skip[i] = hash64(b.ID+"#skip")%(m-1) + 1
+	}
+	table := make([]*Backend, p.size)
+	filled := 0
+	for filled < p.size {
+		for i, b := range healthy {
+			c := (offset[i] + next[i]*skip[i]) % m
+			for table[c] != nil {
+				next[i]++
+				c = (offset[i] + next[i]*skip[i]) % m
+			}
+			table[c] = b
+			next[i]++
+			filled++
+			if filled == p.size {
+				break
+			}
+		}
+	}
+	p.table = table
+}
+
+func (p *Maglev) Pick(clientIP string) *Backend {
+	return p.table[hash64(clientIP)%uint64(len(p.table))]
+}
+
+// spill is sticky2c's way out of an overloaded home backend. Walking on
+// round the ring sends every client of a hot backend to the same neighbour,
+// which then overloads in turn (we measured this "herding" at high load).
+// Instead each client has two candidates — the next different backend after
+// its home, and its own second position on the ring — and takes the less
+// loaded one. Both are fixed per client, so a spilled client still lands in
+// the same place next time. If both are over the cap, fall back to the walk.
+func (p *Sticky) spill(clientIP string, i int, limit float64) *Backend {
+	home := p.ring[i].b
+	next := func(j int) *Backend {
+		for n := 1; n <= len(p.ring); n++ {
+			if b := p.ring[(j+n)%len(p.ring)].b; b != home {
+				return b
+			}
+		}
+		return home
+	}
+	a := next(i)
+	j := p.home(clientIP + "#2")
+	b := p.ring[j].b
+	if b == home {
+		b = next(j)
+	}
+	best := a
+	if p.load(b) < p.load(a) {
+		best = b
+	}
+	if p.load(best) < limit {
+		return best
+	}
+	for n := 1; n < len(p.ring); n++ {
+		if c := p.ring[(i+n)%len(p.ring)].b; p.load(c) < limit {
+			return c
+		}
+	}
+	return home
+}
+
+// LatencyTwoChoices picks two backends at random and sends the connection
+// to the one with the lower expected cost: average connection time × (open
+// connections + 1). The same idea as Finagle's and Linkerd's "peak EWMA"
+// balancers; included as the latency-aware baseline for slow backends.
+type LatencyTwoChoices struct {
+	healthy []*Backend
+}
+
+func (p *LatencyTwoChoices) Name() string               { return "latency" }
+func (p *LatencyTwoChoices) Rebuild(healthy []*Backend) { p.healthy = healthy }
+
+func cost(b *Backend) float64 {
+	lat := b.Latency()
+	if lat == 0 {
+		lat = 1 // no data yet: treat as fast so it gets tried
+	}
+	return lat * float64(b.Active()+1)
+}
+
+func (p *LatencyTwoChoices) Pick(string) *Backend {
+	n := len(p.healthy)
+	a := p.healthy[rand.IntN(n)]
+	if n == 1 {
+		return a
+	}
+	b := p.healthy[rand.IntN(n-1)]
+	if b == a {
+		b = p.healthy[n-1]
+	}
+	if cost(b) < cost(a) {
+		return b
+	}
+	return a
 }
 
 // TwoChoices is "power of two choices" (Mitzenmacher, 2001): look at two
@@ -240,9 +372,15 @@ type Sticky struct {
 	mu    sync.Mutex
 	table map[string]stickyEntry
 
-	name   string
-	smooth bool // check the cap against Load() rather than Active()
-	memory bool // remember where each client went
+	name      string
+	smooth    bool // check the cap against Load() rather than Active()
+	memory    bool // remember where each client went
+	twoChoice bool // spill to the less loaded of two candidates, not the next on the ring
+	slowAware bool // weight each backend's load by how slow it is compared with the others
+
+	// set at the start of each Pick when slowAware: average connection time
+	// over the healthy backends that have any
+	avgLat float64
 }
 
 type stickyEntry struct {
@@ -253,10 +391,34 @@ type stickyEntry struct {
 func (p *Sticky) Name() string { return p.name }
 
 func (p *Sticky) load(b *Backend) float64 {
+	l := float64(b.Active())
 	if p.smooth {
-		return b.Load()
+		l = b.Load()
 	}
-	return float64(b.Active())
+	// stickylat: a backend that answers 4x slower than average counts as
+	// carrying 4x its load, so a slow-but-healthy backend goes over the cap
+	// and sheds clients even though its connection count looks normal.
+	if p.slowAware && p.avgLat > 0 {
+		if lat := b.Latency(); lat > 0 {
+			l *= lat / p.avgLat
+		}
+	}
+	return l
+}
+
+func (p *Sticky) averageLatency() float64 {
+	var sum float64
+	n := 0
+	for _, b := range p.healthy {
+		if lat := b.Latency(); lat > 0 {
+			sum += lat
+			n++
+		}
+	}
+	if n == 0 {
+		return 0
+	}
+	return sum / float64(n)
 }
 
 func (p *Sticky) Rebuild(healthy []*Backend) {
@@ -276,21 +438,28 @@ func (p *Sticky) limit() float64 {
 }
 
 func (p *Sticky) Pick(clientIP string) *Backend {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.slowAware {
+		p.avgLat = p.averageLatency()
+	}
 	limit := p.limit()
 	now := time.Now()
 
-	p.mu.Lock()
-	defer p.mu.Unlock()
 	if e, ok := p.table[clientIP]; p.memory && ok && e.b.Up() && now.Sub(e.since) < p.maxAge && p.load(e.b) < limit {
 		return e.b
 	}
 
 	i := p.home(clientIP)
 	pick := p.ring[i].b
-	for n := 0; n < len(p.ring); n++ {
-		if b := p.ring[(i+n)%len(p.ring)].b; p.load(b) < limit {
-			pick = b
-			break
+	if p.twoChoice && p.load(pick) >= limit {
+		pick = p.spill(clientIP, i, limit)
+	} else {
+		for n := 0; n < len(p.ring); n++ {
+			if b := p.ring[(i+n)%len(p.ring)].b; p.load(b) < limit {
+				pick = b
+				break
+			}
 		}
 	}
 	if p.memory {

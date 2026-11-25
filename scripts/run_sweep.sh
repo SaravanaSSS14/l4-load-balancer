@@ -25,6 +25,10 @@ for trial in $(seq 1 "$trials"); do
 	for alpha in $alphas; do
 		for churn in $churns; do
 			for policy in $policies; do
+				if [ -n "${DEADLINE_EPOCH:-}" ] && [ "$(date +%s)" -ge "$DEADLINE_EPOCH" ]; then
+					echo "$(date +%H:%M:%S) deadline reached, stopping"
+					exit 0
+				fi
 				name="a${alpha}_c${churn}_${policy}_t${trial}"
 				dir="$out/$name"
 				[ -f "$dir/summary.json" ] && continue

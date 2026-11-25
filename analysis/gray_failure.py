@@ -93,7 +93,7 @@ def main():
     cols = ["p50_before", "p99_before", "p50_after", "p99_after", "failed_after", "share_before",
             "share_after", "p99_homed_after"]
     g = df.groupby("policy")[cols]
-    summ = g.mean().join(g.std(), suffixes=("", "_std")).reindex([p for p in POLICIES if p in set(df.policy)])
+    summ = g.mean().join(g.std(), suffixes=("", "_std")).reindex([p for p in POLICIES + ["latency", "sticky2c", "stickylat", "maglev"] if p in set(df.policy)])
     summ.to_csv(out_dir / "gray_summary.csv")
     print(f"{'policy':<14}{'p99 before':>11}{'p99 after':>11}{'failed':>8}{'b3 share':>16}{'p99 b3 clients':>16}")
     for p, r in summ.iterrows():
@@ -119,7 +119,7 @@ def main():
         ax.legend(loc="upper left")
 
         ax = axes[1]
-        for p in ("hash", "consistent", "leastloaded", "sticky"):
+        for p in ("hash", "consistent", "leastloaded", "sticky", "stickylat"):
             s = df[(df.policy == p) & (df.trial == 1)]
             if s.empty:
                 continue

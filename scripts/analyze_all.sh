@@ -16,4 +16,11 @@ $py analysis/stats.py results/sweep "$out"
 $py analysis/followups.py results "$out"
 $py analysis/overhead.py results/sweep "$out"
 [ -d results/ext_load ] && $py analysis/load_sweep.py results/ext_load "$out"
-echo "tables and figures in $out/"
+$py analysis/night.py results "$out"
+$py analysis/ledger.py results "$out"
+$py analysis/report_numbers.py results "$out" report/numbers.tex
+mkdir -p report/figures
+for f in tradeoff remap p99_by_churn gray_failure load_sweep queue_model churn_cost cdf; do
+	[ -f "$out/$f.pdf" ] && cp "$out/$f.pdf" report/figures/
+done
+echo "tables and figures in $out/, report numbers in report/numbers.tex"

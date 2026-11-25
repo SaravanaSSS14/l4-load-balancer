@@ -69,6 +69,28 @@ def ring(healthy, vnodes=100):
     return pick
 
 
+def maglev(healthy, size=65537):
+    """Python version of the LB's Maglev table (internal/balancer/policies.go)."""
+    m, n = size, len(healthy)
+    offset = [hash64(b + "#offset") % m for b in healthy]
+    skip = [hash64(b + "#skip") % (m - 1) + 1 for b in healthy]
+    nxt = [0] * n
+    table = [None] * m
+    filled = 0
+    while filled < m:
+        for i, b in enumerate(healthy):
+            c = (offset[i] + nxt[i] * skip[i]) % m
+            while table[c] is not None:
+                nxt[i] += 1
+                c = (offset[i] + nxt[i] * skip[i]) % m
+            table[c] = b
+            nxt[i] += 1
+            filled += 1
+            if filled == m:
+                break
+    return lambda ip: table[hash64(ip) % m]
+
+
 def predicted_remap(victim, backends=BACKENDS):
     """Fraction of the 80 clients that move when victim fails, per policy.
     backends is the pool before the failure, sorted the way the LB sorts it."""
@@ -78,6 +100,8 @@ def predicted_remap(victim, backends=BACKENDS):
     out["hash"] = np.mean([modn(backends, c) != modn(after, c) for c in CLIENTS])
     before, now = ring(backends), ring(after)
     out["consistent"] = np.mean([before(c) != now(c) for c in CLIENTS])
+    before, now = maglev(backends), maglev(after)
+    out["maglev"] = np.mean([before(c) != now(c) for c in CLIENTS])
     return out
 
 
@@ -150,13 +174,13 @@ def main():
     # theory vs measured remap on failures
     import json
     victims = ev[ev.state == "down"].backend.value_counts(normalize=True)
-    pred = {"hash": 0.0, "consistent": 0.0}
+    pred = {"hash": 0.0, "consistent": 0.0, "maglev": 0.0}
     for v, w in victims.items():
         pr = predicted_remap(v)
         for k in pred:
             pred[k] += w * pr[k]
     meas = {}
-    for p in ("hash", "consistent"):
+    for p in ("hash", "consistent", "maglev"):
         vals = []
         for f in sweep_dir.glob(f"a*_c[1-9]*_{p}_*/summary.json"):
             s = json.loads(f.read_text())

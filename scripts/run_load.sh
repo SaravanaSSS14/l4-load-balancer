@@ -49,6 +49,10 @@ done
 for t in $(seq 1 "$trials"); do
 	for rate in $rates; do
 		for policy in $policies; do
+			if [ -n "${DEADLINE_EPOCH:-}" ] && [ "$(date +%s)" -ge "$DEADLINE_EPOCH" ]; then
+				echo "$(date +%H:%M:%S) deadline reached, stopping"
+				exit 0
+			fi
 			dir=results/ext_load/r${rate}_${policy}_t$t
 			[ -f "$dir/summary.json" ] && continue
 			mkdir -p "$dir"

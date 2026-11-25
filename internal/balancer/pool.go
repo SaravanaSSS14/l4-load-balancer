@@ -18,6 +18,7 @@ type Backend struct {
 	served atomic.Int64 // connections sent here so far
 	up     atomic.Bool
 	load   atomic.Uint64 // smoothed Active(), float64 bits; see Pool.Sample
+	lat    atomic.Uint64 // moving average of connection time in µs, float64 bits; see Observe
 }
 
 func (b *Backend) Active() int64 { return b.active.Load() }
@@ -26,8 +27,29 @@ func (b *Backend) Active() int64 { return b.active.Load() }
 // sustained load but ignores the momentary 0-1-2 jitter of short connections.
 func (b *Backend) Load() float64     { return math.Float64frombits(b.load.Load()) }
 func (b *Backend) setLoad(v float64) { b.load.Store(math.Float64bits(v)) }
-func (b *Backend) Served() int64     { return b.served.Load() }
-func (b *Backend) Up() bool          { return b.up.Load() }
+
+// Observe feeds one finished connection's duration into the backend's
+// latency average (each sample moves it 10 % of the way). Only the
+// latency-aware policy reads it.
+func (b *Backend) Observe(d time.Duration) {
+	sample := float64(d.Microseconds())
+	for {
+		old := b.lat.Load()
+		v := math.Float64frombits(old)
+		next := v + 0.1*(sample-v)
+		if v == 0 {
+			next = sample
+		}
+		if b.lat.CompareAndSwap(old, math.Float64bits(next)) {
+			return
+		}
+	}
+}
+
+// Latency is the moving average of connection time, in µs (0 = no data yet).
+func (b *Backend) Latency() float64 { return math.Float64frombits(b.lat.Load()) }
+func (b *Backend) Served() int64    { return b.served.Load() }
+func (b *Backend) Up() bool         { return b.up.Load() }
 
 // Acquire and Release bracket one proxied connection.
 func (b *Backend) Acquire() {
