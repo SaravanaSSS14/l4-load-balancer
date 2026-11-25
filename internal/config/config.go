@@ -19,11 +19,12 @@ type Config struct {
 }
 
 type LBConfig struct {
-	Policy         string        `yaml:"policy"` // roundrobin, hash, leastloaded, consistent
+	Policy         string        `yaml:"policy"` // roundrobin, hash, leastloaded, consistent, bounded
 	Backends       []BackendSpec `yaml:"backends"`
 	HealthInterval time.Duration `yaml:"health_interval"`
 	DialTimeout    time.Duration `yaml:"dial_timeout"`
 	VirtualNodes   int           `yaml:"virtual_nodes"`
+	BoundEpsilon   float64       `yaml:"bound_epsilon"` // only for the bounded policy
 }
 
 type BackendSpec struct {

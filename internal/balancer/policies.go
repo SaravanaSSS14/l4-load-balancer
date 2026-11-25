@@ -3,13 +3,18 @@ package balancer
 import (
 	"fmt"
 	"hash/fnv"
+	"math"
 	"sort"
 	"strconv"
 	"sync/atomic"
 )
 
-// New returns the policy with the given name.
-func New(name string, virtualNodes int) (Policy, error) {
+// New returns the policy with the given name. virtualNodes is used by the
+// two ring policies, epsilon only by "bounded".
+func New(name string, virtualNodes int, epsilon float64) (Policy, error) {
+	if virtualNodes <= 0 {
+		virtualNodes = 100
+	}
 	switch name {
 	case "roundrobin", "rr":
 		return &RoundRobin{}, nil
@@ -18,10 +23,12 @@ func New(name string, virtualNodes int) (Policy, error) {
 	case "leastloaded", "ll":
 		return &LeastLoaded{}, nil
 	case "consistent", "ch":
-		if virtualNodes <= 0 {
-			virtualNodes = 100
-		}
 		return &Consistent{vnodes: virtualNodes}, nil
+	case "bounded":
+		if epsilon <= 0 {
+			epsilon = 0.25
+		}
+		return &Bounded{Consistent: Consistent{vnodes: virtualNodes}, eps: epsilon}, nil
 	}
 	return nil, fmt.Errorf("unknown policy %q", name)
 }
@@ -113,11 +120,53 @@ func (p *Consistent) Rebuild(healthy []*Backend) {
 	p.ring = ring
 }
 
-func (p *Consistent) Pick(clientIP string) *Backend {
+// home is the index of the first ring point at or after the client's hash.
+func (p *Consistent) home(clientIP string) int {
 	h := hash64(clientIP)
 	i := sort.Search(len(p.ring), func(i int) bool { return p.ring[i].hash >= h })
 	if i == len(p.ring) {
 		i = 0
+	}
+	return i
+}
+
+func (p *Consistent) Pick(clientIP string) *Backend {
+	return p.ring[p.home(clientIP)].b
+}
+
+// Bounded is consistent hashing with bounded loads (Mirrokni, Thorup and
+// Zadimoghaddam, SODA 2018; the same idea is in HAProxy's hash-balance-factor).
+// A client goes to its usual place on the ring unless that backend already
+// has more than (1+eps) times the average number of open connections; then
+// it walks on round the ring to the next backend with room. Clients keep
+// their backend almost all the time, but a few hot clients can no longer
+// bury one backend while the others sit idle.
+type Bounded struct {
+	Consistent
+	eps     float64
+	healthy []*Backend
+}
+
+func (p *Bounded) Name() string { return "bounded" }
+
+func (p *Bounded) Rebuild(healthy []*Backend) {
+	p.Consistent.Rebuild(healthy)
+	p.healthy = healthy
+}
+
+func (p *Bounded) Pick(clientIP string) *Backend {
+	var total int64
+	for _, b := range p.healthy {
+		total += b.Active()
+	}
+	// +1 counts the connection we are placing now, so the limit is never 0.
+	limit := int64(math.Ceil((1 + p.eps) * float64(total+1) / float64(len(p.healthy))))
+
+	i := p.home(clientIP)
+	for n := 0; n < len(p.ring); n++ {
+		if b := p.ring[(i+n)%len(p.ring)].b; b.Active() < limit {
+			return b
+		}
 	}
 	return p.ring[i].b
 }

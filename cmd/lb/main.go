@@ -42,7 +42,7 @@ func main() {
 	if p := os.Getenv("LB_POLICY"); p != "" {
 		name = p
 	}
-	policy, err := balancer.New(name, cfg.LB.VirtualNodes)
+	policy, err := balancer.New(name, cfg.LB.VirtualNodes, cfg.LB.BoundEpsilon)
 	if err != nil {
 		log.Fatal(err)
 	}

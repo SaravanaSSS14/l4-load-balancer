@@ -11,7 +11,7 @@ func makePool(t *testing.T, policy string, n int) *Pool {
 	for i := 1; i <= n; i++ {
 		bs = append(bs, &Backend{ID: fmt.Sprintf("backend-%d", i)})
 	}
-	p, err := New(policy, 100)
+	p, err := New(policy, 100, 0.25)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestRoundRobinIsEven(t *testing.T) {
 }
 
 func TestHashPoliciesAreSticky(t *testing.T) {
-	for _, name := range []string{"hash", "consistent"} {
+	for _, name := range []string{"hash", "consistent", "bounded"} {
 		p := makePool(t, name, 5)
 		for _, ip := range clients(100) {
 			first := p.Pick(ip)
@@ -93,7 +93,7 @@ func TestLeastLoadedPicksIdleBackend(t *testing.T) {
 }
 
 func TestDownBackendIsNeverPicked(t *testing.T) {
-	for _, name := range []string{"roundrobin", "hash", "leastloaded", "consistent"} {
+	for _, name := range []string{"roundrobin", "hash", "leastloaded", "consistent", "bounded"} {
 		p := makePool(t, name, 4)
 		dead := p.Backends()[1]
 		p.SetUp(dead, false)
@@ -108,5 +108,27 @@ func TestDownBackendIsNeverPicked(t *testing.T) {
 		if p.Pick("10.10.1.1") != nil {
 			t.Fatalf("%s returned a backend with none up", name)
 		}
+	}
+}
+
+// With no load, bounded behaves exactly like plain consistent hashing. Once a
+// client's home backend is over the limit, the client goes somewhere else.
+func TestBoundedSpillsOverWhenFull(t *testing.T) {
+	plain := makePool(t, "consistent", 5)
+	p := makePool(t, "bounded", 5)
+	ips := clients(200)
+	for _, ip := range ips {
+		if plain.Pick(ip).ID != p.Pick(ip).ID {
+			t.Fatalf("idle pool: bounded and consistent disagree for %s", ip)
+		}
+	}
+
+	home := p.Pick(ips[0])
+	for i := 0; i < 10; i++ {
+		home.Acquire()
+	}
+	// 10 open connections on one backend, average 2, limit ceil(1.25*11/5) = 3.
+	if got := p.Pick(ips[0]); got == home {
+		t.Fatalf("%s is over the limit but was still picked", home.ID)
 	}
 }

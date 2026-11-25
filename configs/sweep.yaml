@@ -21,7 +21,7 @@ regions:
 
 traffic:
   duration: 60s
-  rate_per_region: 400
+  rate_per_region: 300
   keys: 1000
   zipf_alpha: 1.0
   mix: { tcp: 0.6, udp: 0.2, http: 0.2 }
@@ -30,10 +30,11 @@ traffic:
   output: /results/gen.csv
 
 lb:
-  policy: consistent           # roundrobin | hash | leastloaded | consistent
+  policy: consistent           # roundrobin | hash | leastloaded | consistent | bounded
   health_interval: 200ms
   dial_timeout: 200ms
   virtual_nodes: 100
+  bound_epsilon: 0.25          # bounded only: no backend above 1.25x the average
   backends:
     - { id: backend-1, addr: 10.30.0.11 }
     - { id: backend-2, addr: 10.30.0.12 }

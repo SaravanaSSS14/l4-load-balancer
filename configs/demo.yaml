@@ -29,10 +29,11 @@ traffic:
   output: /results/gen.csv
 
 lb:
-  policy: consistent           # roundrobin | hash | leastloaded | consistent
+  policy: consistent           # roundrobin | hash | leastloaded | consistent | bounded
   health_interval: 200ms
   dial_timeout: 200ms
   virtual_nodes: 100
+  bound_epsilon: 0.25          # bounded only: no backend above 1.25x the average
   backends:
     - { id: backend-1, addr: 10.30.0.11 }
     - { id: backend-2, addr: 10.30.0.12 }
