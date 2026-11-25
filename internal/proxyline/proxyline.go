@@ -7,6 +7,8 @@ import (
 	"net"
 	"net/netip"
 	"strings"
+	"sync"
+	"time"
 )
 
 // Format creates a PROXY v1 header line. proto is "TCP4", "TCP6", "UDP4", "UDP6".
@@ -45,7 +47,31 @@ func Parse(line string) (proto string, src, dst netip.AddrPort, err error) {
 	return proto, src, dst, nil
 }
 
-// Listener wraps a net.Listener to read the PROXY line on Accept.
+// HeaderTimeout is how long a new connection gets to send its PROXY line.
+var HeaderTimeout = 2 * time.Second
+
+// ReadHeader reads and parses the PROXY line at the start of conn. The
+// returned reader holds anything the client sent after the line, so callers
+// must keep reading from it rather than from conn.
+func ReadHeader(conn net.Conn) (line string, src netip.AddrPort, br *bufio.Reader, err error) {
+	br = bufio.NewReader(conn)
+	conn.SetReadDeadline(time.Now().Add(HeaderTimeout))
+	line, err = br.ReadString('\n')
+	conn.SetReadDeadline(time.Time{})
+	if err != nil {
+		return "", netip.AddrPort{}, nil, fmt.Errorf("failed to read PROXY line: %v", err)
+	}
+	_, src, _, err = Parse(line)
+	if err != nil {
+		return "", netip.AddrPort{}, nil, err
+	}
+	return line, src, br, nil
+}
+
+// Listener wraps a net.Listener so that connections report the client
+// address from their PROXY line. The line is read on first use, inside the
+// connection's own goroutine, so one slow or broken client can't stall
+// Accept for everyone else.
 type Listener struct {
 	net.Listener
 }
@@ -55,38 +81,43 @@ func (l *Listener) Accept() (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-
-	br := bufio.NewReader(conn)
-	line, err := br.ReadString('\n')
-	if err != nil {
-		conn.Close()
-		return nil, fmt.Errorf("failed to read PROXY line: %v", err)
-	}
-
-	_, src, _, err := Parse(line)
-	if err != nil {
-		conn.Close()
-		return nil, err
-	}
-
-	return &proxyConn{
-		Conn: conn,
-		r:    br,
-		src:  net.UDPAddrFromAddrPort(src), // Just using UDPAddr to hold IP/Port easily for net.Addr
-	}, nil
+	return &proxyConn{Conn: conn}, nil
 }
 
 type proxyConn struct {
 	net.Conn
-	r   *bufio.Reader
-	src net.Addr
+	once sync.Once
+	r    *bufio.Reader
+	src  net.Addr
+	err  error
+}
+
+func (c *proxyConn) init() {
+	c.once.Do(func() {
+		_, src, br, err := ReadHeader(c.Conn)
+		if err != nil {
+			c.err = err
+			c.Conn.Close()
+			return
+		}
+		c.r = br
+		c.src = net.UDPAddrFromAddrPort(src) // UDPAddr is just a handy net.Addr for an IP and port
+	})
 }
 
 func (c *proxyConn) Read(b []byte) (int, error) {
+	c.init()
+	if c.err != nil {
+		return 0, c.err
+	}
 	return c.r.Read(b)
 }
 
 func (c *proxyConn) RemoteAddr() net.Addr {
+	c.init()
+	if c.src == nil {
+		return c.Conn.RemoteAddr()
+	}
 	return c.src
 }
 
