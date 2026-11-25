@@ -21,6 +21,7 @@
 \newcommand{\pLL}{\textsc{LL}\xspace}
 \newcommand{\pCH}{\textsc{CH}\xspace}
 \newcommand{\pBCH}{\textsc{BCH}\xspace}
+\newcommand{\pSB}{\textsc{SBCH}\xspace}
 
 \title{Balance or Affinity? Measuring Layer-4 Load-Balancing Policies under Skew and Churn}
 
@@ -59,8 +60,9 @@ of the failed backend.
 
 We built an L4 load balancer from scratch in Go, together with a containerised test bed that generates skewed
 traffic and kills backends under load, and used it to measure five policies side by side: round robin (\pRR),
-hash-mod-$N$ (\pHash), least-loaded (\pLL), consistent hashing (\pCH), and, as our extension, consistent hashing
-with bounded loads (\pBCH). Our contributions are:
+hash-mod-$N$ (\pHash), least-loaded (\pLL), consistent hashing (\pCH), consistent hashing with bounded loads
+(\pBCH)~\cite{mirrokni2018bounded}, and a variant of our own, sticky bounded consistent hashing (\pSB). Our
+contributions are:
 \begin{itemize}
   \item a small, self-contained L4 load balancer and test bed (\S\ref{sec:system}) in which every routing
         decision is our own code, with health checks, PROXY-protocol client identity, and real backend failures;
@@ -68,7 +70,12 @@ with bounded loads (\pBCH). Our contributions are:
         \emph{balance} and \emph{affinity} visible in latency (\S\ref{sec:model});
   \item a 135-run measurement over policy, skew and churn rate (\S\ref{sec:method}, \S\ref{sec:eval}),
         including the fraction of clients remapped per failure split into \emph{forced} and \emph{needless} moves;
-  \item an evaluation of bounded loads and of the effect of wide-area geography (\S\ref{sec:ext}).
+  \item the observation that bounded loads misfires with short connections, because its cap is checked against
+        instantaneous connection counts that are small, noisy integers, and \pSB, a variant that checks a smoothed
+        load signal and remembers client placements (\S\ref{sec:sticky});
+  \item a gray-failure scenario (a backend that slows down but stays healthy), and an analysis that explains
+        the measurements: a G/G/2 queueing model per backend, and an exact prediction of remap fractions from
+        our own hash function (\S\ref{sec:why}).
 \end{itemize}
 
 \section{Background}
@@ -140,6 +147,27 @@ poorly; \pCH uses 100 virtual nodes per backend; \pBCH uses $\varepsilon = 0.25$
 and starts it again $P$ seconds later, cycling through the pool. The balancer is never told: it has to notice
 through its health checks, which took about 250\,ms after a stop and 550\,ms after a start.
 
+\subsection{Sticky bounded consistent hashing}
+\label{sec:sticky}
+
+In calibration and in the first sweep runs, \pBCH kept load even but lost about a quarter of its cache hits
+relative to \pCH. The balancer's own logs explain why: with short connections each backend has only 0.5--0.9 open
+connections on average, so the cap $\lceil 1.25\,(L+1)/5 \rceil$ evaluates to 1 or 2 and a momentary burst of two
+connections, which is noise, is enough to move a client off its warm backend. \pSB makes two changes.
+
+\paragraph{Smoothed load.} Every 10\,ms the balancer moves each backend's load estimate 10\% of the way towards its
+current open-connection count, an exponentially weighted average with a time constant of about 100\,ms. The cap
+$(1+\varepsilon)\bar{L} + 1$ is checked against this estimate, so only sustained overload counts; the one
+connection of slack keeps a nearly idle pool from looking overloaded.
+
+\paragraph{Placement memory.} A table maps each client to the backend it was last sent to. A client keeps that
+backend while it is up, under the cap, and the entry is younger than 10\,s; otherwise it is placed afresh by
+walking the ring from its home position. A client that spilled therefore stays where it is now warm, and when a
+failed backend returns, its former clients are not moved back all at once: each is re-checked when its entry ages
+out, so they drift home one at a time. Because a slow backend holds more open connections, its smoothed load
+rises and \pSB sheds clients from it even though its health check passes. The cost is one table entry per active
+client and a short critical section per placement.
+
 \subsection{Backend service model}
 \label{sec:model}
 
@@ -164,13 +192,18 @@ second, about 51{,}000 measured requests per run. The load was chosen in calibra
 two-thirds utilisation and does not collapse when one of five backends is down. Runs execute one at a time,
 unattended; the first 2\,s of each run are discarded.
 
+\paragraph{Gray failure.} In a separate set of runs ($\alpha = 1.0$, no churn, 3 trials per policy) backend-3
+becomes $4\times$ slower 15\,s into the run while continuing to pass health checks. We compare the window 2--11\,s
+with 17\,s onwards.
+
 \paragraph{Metrics.} Latency percentiles are over successful requests. Jain's index is computed per 1\,s window
 over the backends that were up for the whole window, then averaged. For each pool change at time $t$ we take, for
 every client, the backend of its last request in $[t-3\,\text{s}, t)$ and of its first request in
 $(t+0.5\,\text{s}, t+3\,\text{s}]$; the \emph{remap fraction} is the share of clients whose backend changed, and
 the \emph{needless} remap fraction counts only clients whose old backend was still up. We also count failed
-requests (timeouts, resets, connection errors) around each event. We report means over the three trials with one
-standard deviation.
+requests (timeouts, resets, connection errors) around each event, and the \emph{extra cache misses} it causes:
+misses in the 3\,s after the change minus what the pre-change hit rate would give for the same number of
+requests. We report means over the three trials with one standard deviation.
 
 % RESULTS-START
 \section{Evaluation}
