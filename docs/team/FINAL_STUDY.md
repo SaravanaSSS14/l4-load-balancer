@@ -2,6 +2,10 @@
 
 CS G525 · Team 9 · L4 Load Balancer (Track C, project C5) · Final review **Thu 26 Nov, 15:00** (15 min talk + 5 min Q&A, individual viva)
 
+**Start with the picture:** [`Project_Flowchart.pdf`](Project_Flowchart.pdf) — the whole project on one page, one line per concept.
+
+![The whole project on one page](Project_Flowchart.png)
+
 Read this top to bottom once, then use the numbered sections to revise. Every number here is from our own runs. The deck is `presentation/Final_L4_LoadBalancer_Team9.pptx` (PDF next to it); every slide's speaker notes are the narration.
 
 **Three-hour plan (12:00–15:00)**
@@ -94,7 +98,7 @@ Hash = FNV‑1a + a splitmix64 finaliser (`hash64`, `policies.go:62`).
        RUN start 8 containers -> 45 s traffic (first 2 s dropped) -> stop -> files in one folder
 ```
 
-On top: gray failure (backend‑3 4× slower from 15 s, still healthy), load sweep (1,200 → 4,800 req/s), 10 backends, heavy hitter (one client = 30 %), regions (WAN delay/loss), ε sweep, 5‑minute validation runs. ~540 runs, ~31 M requests in all (exact count on slide 5).
+On top: gray failure (backend‑3 4× slower from 15 s, still healthy), load sweep (1,200 → 4,800 req/s), 10 backends, heavy hitter (one client = 30 %), regions (WAN delay/loss), ε sweep, 5‑minute validation runs. 562 runs and 36.4 M requests in all.
 
 **Measures:** p50/p95/p99 (p99 = tail latency); Jain's fairness index per 1 s window (1 = perfectly even); cache hit rate; **remap fraction** per failure (share of clients whose backend changed — *forced* if their backend died, *needless* if it was still up); failed requests per crash; detection time; capacity = highest load with p99 < 100 ms and < 1 % failed.
 
