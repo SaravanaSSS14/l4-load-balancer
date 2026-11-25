@@ -2,7 +2,7 @@
 
 CS G525 Advanced Computer Networks, BITS Pilani, Sem I 2026–27 · Team 9 · Track C (systems)
 
-A layer‑4 load balancer written from scratch in Go, and a test bed to measure it. We compare five
+A layer‑4 load balancer written from scratch in Go, and a test bed to measure it. We compare six
 ways of picking a backend:
 
 | Policy | Idea |
@@ -12,8 +12,9 @@ ways of picking a backend:
 | `leastloaded` | backend with the fewest open connections |
 | `consistent` | hash ring with 100 virtual nodes per backend; only the failed backend's clients move |
 | `bounded` | consistent hashing with bounded loads (Mirrokni et al., 2018): sticky, but no backend above (1+ε)× the average |
+| `sticky` | **ours**: bounded loads checked against a smoothed load signal, with a memory of where each client went |
 
-under Zipf‑skewed traffic and backend churn, and report tail latency (p50/p95/p99), load fairness
+under Zipf‑skewed traffic, backend churn and a gray failure (a backend that slows down but stays healthy), and report tail latency (p50/p95/p99), load fairness
 (Jain's index), cache hit rate, failed requests per churn event and the fraction of clients remapped
 per event. No off‑the‑shelf load balancer (HAProxy, Nginx, IPVS) is used anywhere.
 
@@ -94,6 +95,9 @@ configs/        demo.yaml (regions on) and sweep.yaml (regions off)
 scripts/        run_experiment.sh, run_sweep.sh
 analysis/       analyze_run.py (per run), plot_sweep.py (tables and figures)
 docs/           original harness design notes and diagrams
+docs/team/      team PDFs: learning guide, results log, presenter guide, test plan, checkpoint, bug log
+report/         final report (SIGCOMM'27 LaTeX template; build with tectonic or latexmk)
+presentation/   final review deck
 results/        run output (not committed)
 ```
 
