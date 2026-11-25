@@ -173,6 +173,36 @@ def main():
         o.put(f"heavyPnn{s}", None if r is None else r.p99_ms)
         o.put(f"heavyJain{s}", None if r is None else r.jain_mean, "{:.3f}")
 
+
+    # bounded epsilon sweep (alpha 1.4, no churn)
+    eps = {}
+    for f in (results / "ext_eps").glob("*/summary.json"):
+        e = f.parent.name.split("_")[0][1:]
+        eps.setdefault(e, []).append(json.loads(f.read_text()))
+    for e, name in (("0.1", "EpsA"), ("0.25", "EpsB"), ("2", "EpsC")):
+        rs = eps.get(e, [])
+        o.put(f"jain{name}", np.mean([r["jain_mean"] for r in rs]) if rs else None, "{:.3f}")
+        o.pct(f"hit{name}", np.mean([r["hit_rate"] for r in rs]) if rs else None)
+        o.put(f"pnn{name}", np.mean([r["p99_ms"] for r in rs]) if rs else None)
+
+    # regions on (alpha 1.0, no churn, one run per policy)
+    reg = {}
+    for f in (results / "ext_regions").glob("*/summary.json"):
+        reg[f.parent.name] = json.loads(f.read_text())
+    for p, s_ in SHORT.items():
+        r = reg.get(p)
+        o.put(f"regPfifty{s_}", None if r is None else r["p50_ms"], "{:.0f}")
+        o.put(f"regPnn{s_}", None if r is None else r["p99_ms"], "{:.0f}")
+        o.put(f"regJain{s_}", None if r is None else r["jain_mean"], "{:.3f}")
+
+    # 5-minute runs against the 45 s runs (alpha 1.0, churn 5 s)
+    lr = csv(figures, "long_runs.csv")
+    for p, s_ in SHORT.items():
+        r = lr[(lr.policy == p) & (lr.churn == 5)] if lr is not None else pd.DataFrame()
+        o.put(f"longPnn{s_}", float(r.p99_long.iloc[0]) if len(r) else None)
+        o.put(f"shortPnn{s_}", float(r.p99_short.iloc[0]) if len(r) else None)
+        o.pct(f"longRemap{s_}", float(r.remap_long.iloc[0]) if len(r) else None)
+
     target.write_text("\n".join(o.lines) + "\n")
     missing = sum(MISSING in line for line in o.lines)
     print(f"{len(o.lines) - 1} numbers -> {target} ({missing} not available yet)")
