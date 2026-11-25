@@ -41,7 +41,7 @@ func TestRoundRobinIsEven(t *testing.T) {
 }
 
 func TestHashPoliciesAreSticky(t *testing.T) {
-	for _, name := range []string{"hash", "consistent", "bounded", "sticky", "maglev", "stickylat"} {
+	for _, name := range []string{"hash", "consistent", "bounded", "sticky", "maglev", "stickylat", "sticky2c"} {
 		p := makePool(t, name, 5)
 		for _, ip := range clients(100) {
 			first := p.Pick(ip)
@@ -94,7 +94,7 @@ func TestLeastLoadedPicksIdleBackend(t *testing.T) {
 }
 
 func TestDownBackendIsNeverPicked(t *testing.T) {
-	for _, name := range []string{"roundrobin", "hash", "leastloaded", "p2c", "latency", "consistent", "bounded", "sticky", "sticky2c", "stickylat", "maglev"} {
+	for _, name := range []string{"roundrobin", "hash", "leastloaded", "p2c", "latency", "consistent", "bounded", "sticky", "sticky2c", "stickylat", "maglev", "sticky-nosmooth", "sticky-nomemory", "sticky-neither"} {
 		p := makePool(t, name, 4)
 		dead := p.Backends()[1]
 		p.SetUp(dead, false)
