@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Regenerate every table and figure from whatever results exist.
+#   scripts/analyze_all.sh            -> figures/ (paper size) and figures/slides/
+set -uo pipefail
+cd "$(dirname "$0")/.."
+py=${PYTHON:-python3}
+out=figures
+mkdir -p "$out/slides"
+$py analysis/plot_sweep.py results/sweep "$out"
+$py analysis/plot_sweep.py results/sweep "$out/slides" --slides
+$py analysis/queue_model.py results/sweep "$out"
+$py analysis/churn_cost.py results/sweep "$out"
+[ -d results/ext_gray ] && $py analysis/gray_failure.py results/ext_gray "$out"
+$py analysis/detection.py results/sweep "$out"
+$py analysis/stats.py results/sweep "$out"
+$py analysis/followups.py results "$out"
+echo "tables and figures in $out/"
