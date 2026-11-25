@@ -17,6 +17,17 @@ scripts/run_experiment.sh configs/demo.yaml results/check
 .venv/bin/python analysis/analyze_run.py results/check
 ```
 
+## Until the final review (26 Nov, 15:00)
+
+The experiments behind the slides were produced with the code as it is now, so:
+
+1. **Don't push to `main`.** Work on a branch (`yourname/topic`), push it, open a pull request and say so in the group. Saravana reviews and merges at the checkpoints: 21:15 and 23:00 tonight, 08:30 tomorrow.
+2. **Code freeze** on anything that changes measurements: `cmd/`, `internal/`, `configs/`, `scripts/run_*.sh`, `docker-compose.yml`. Found a bug? Report it in the group rather than fixing it, so we can decide whether it affects any result. A bug that *does* invalidate a result: tell Saravana straight away.
+3. **Free to change:** report text (`report/*.tex`, except `abstract.tex`, `results.tex`, `extension.tex` and `conclusion.tex`, which are being written from the results tonight), README, docs, typos.
+4. **Slides:** until "deck frozen" is announced (~23:00) the deck is regenerated from the data, so don't edit `presentation/*.pptx`. Send changes as "slide N: …" in the group. After the freeze the `.pptx` is the source of truth: say "editing the deck" in the group first, one person at a time, then push.
+5. **Never edit generated files by hand:** `figures/`, `docs/team/*.pdf`, `presentation/`.
+6. Before pushing: `git pull --rebase origin main`, then `go vet ./... && go test ./...` (CI also checks every pull request).
+
 ## How we work
 
 - `main` always builds and passes `go vet ./... && go test ./...`.
