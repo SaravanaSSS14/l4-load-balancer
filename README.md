@@ -118,7 +118,7 @@ docs/design/    original harness design notes and diagrams (Review I)
 docs/team/      team PDFs (learning guide, results log, presenter guide, study pack, requirements
                 check, …) and FINAL_STUDY.md, the one-file study guide for the review
 report/         final report (SIGCOMM'27 LaTeX template; build with tectonic or latexmk)
-presentation/   final review deck
+presentation/   final review deck (17 slides) and an extended deck for questions (20 slides)
 results/        run output (not committed)
 ```
 

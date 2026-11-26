@@ -197,9 +197,12 @@ Policy · backend · pool · **affinity** (same client → same backend) · **ba
 21. **What's reproduced vs new?** §10.
 22. **What was the hardest bug?** A dozen in the inherited harness (11 fixed): e.g. the generator silently falling back to its own address when an alias was missing, which would have made every client one client; also a mid‑run NTP clock step we detect with `analysis/clock_check.py` (1 of 811 runs, latency unaffected).
 
+23. **Why only 80 clients?** What matters is the ratio of clients to cache slots and backends, not the absolute number. Each backend remembers 24 clients. With 5 backends, hashing gives each about 16 clients (they fit), while round robin shows every backend all 80 (they don't). That is the regime where both balance and affinity matter. With 24 clients or fewer, every backend could cache everyone and affinity would stop mattering; with more than about 120 (5 × 24), even hashing would overflow the caches and every policy would miss. 80 = 4 regions × 20 alias IPs, which also gives the remap fraction a resolution of 1.25 %. It is one line in the config, so it can be changed; we did not sweep it, but the 10‑backend runs (8 clients per backend) and the heavy‑hitter run (one client = 30 %) shift the same ratios, and the conclusions held.
+24. **Are your policies new?** They are variants we designed and built ourselves, but from known ingredients: bounded loads (Mirrokni et al.), load smoothing with a moving average (as in Finagle's EWMA balancer), a per‑client placement table (like the session‑affinity tables in production load balancers) and the power of two choices. The combination (the bounded‑load cap checked against a smoothed load, plus placement memory, and later a spill budget) is ours as far as we found, and it was motivated by our own measurement of bounded loads misfiring. We call them our variants, not new algorithms, because we did not do an exhaustive literature search.
+
 ## 13. Presenting — alternate, everyone knows everything
 
-Change speaker every two slides (default — confirm at the run‑through): **A** 1–2 · **B** 3–4 · **C** 5–6 (demo) · **A** 7–8 · **B** 9–10 · **C** 11–12 · **A** 13–14 · **B** 15–16. Each slide's notes end with a hand‑off ("Next: …") — the next speaker starts from that sentence. If someone blanks, the next person continues from the hand‑off. Timing ≈ 13:15. Backup slides (10) only if asked.
+Change speaker every two slides (default — confirm at the run‑through): **A** 1–2 · **B** 3–4 · **C** 5–6 (demo) · **A** 7–8 · **B** 9–10 · **C** 11–12 · **A** 13–14 · **B** 15–17. Each slide's notes end with a hand‑off ("Next: …") — the next speaker starts from that sentence. If someone blanks, the next person continues from the hand‑off. Timing ≈ 13:45. The extended deck (20 slides: our four policies in detail, every check, all backup charts) only if asked.
 
 | # | Slide | One line |
 |---|---|---|
@@ -216,7 +219,8 @@ Change speaker every two slides (default — confirm at the run‑through): **A*
 | 12 | Ours | Flowchart; ablation; two variants |
 | 13 | Why | Model explains RR/hash; LL beats it 5.5×; remap predicted |
 | 14 | Summary | No policy wins every column; four take‑aways |
-| 15 | Limits | Honest limits; reproduced vs new |
+| 15 | Requirements | Every C5 requirement and where it is in the talk |
+| 16 | Limits | Honest limits; reproduced vs new |
 
 ## 14. Demo (on Saravana's laptop, from `l4-load-balancer/`)
 
@@ -246,7 +250,7 @@ Expect: tests `ok`; LB log `backend-2 is down (4 healthy)` about every 5 s; anal
 
 ## 16. Where everything is
 
-- Deck: `presentation/` · Report (SIGCOMM'27 format, 7 pages): `report/paper.pdf` · All numbers: `figures/*.csv`
+- Decks: `presentation/` (main, 17 slides; Extended, 20 slides for questions) · Report (SIGCOMM'27 format, 8 pages): `report/paper.pdf` · All numbers: `figures/*.csv`
 - Deeper reading: `docs/team/03_Learning_Guide.pdf` (concepts, flowcharts §0.5–0.6), `06_Results_Log.pdf` (every run block), `07_Final_Review_Brief.pdf` (viva Q1–45), `09_Study_Pack.pdf`, `10_Requirements_Check.pdf` (requirement → evidence)
 - Raw data: GitHub release `data-2026-11-25` (results archive)
 

@@ -3,6 +3,14 @@
 **Everything is final and on GitHub** (tag `final-review`). Run `git pull` and study from
 [`FINAL_STUDY.md`](FINAL_STUDY.md) and [`Project_Flowchart.pdf`](Project_Flowchart.pdf).
 
+## Updated 10:20
+
+- **Deck:** Times New Roman throughout; a new slide 15 "Requirements — Met"; cleaner What We Built, Result 1 and
+  demo slides. Backup slides moved to a separate **extended deck**
+  (`presentation/Final_L4_LoadBalancer_Team9_Extended.pptx`, 20 slides: our four policies in detail, every check,
+  all backup charts). Upload the main deck to Drive; keep the extended one open for questions.
+- **Report:** 8 pages, figures redrawn at print size, numbers and wording brought up to date, four citations added.
+
 ## What happened overnight
 
 - **Bonus runs:** every policy now has 5 trials in the main sweep (495 runs). In all: **771 runs, 47.6 M requests**.
@@ -32,14 +40,14 @@ round robin losing 20 % with a slow server). Updated:
 | Maglev more even than the ring | 18/18 pairs | **45/45 pairs** |
 | Sticky latency‑aware, churn 5 s: moved back | 11 % | 8 % |
 
-Deck (16 main + 13 backup slides), report (7 pages, no gaps), all notes and the flowchart carry the final numbers.
+Deck (16 main + 13 backup slides), report (8 pages, no gaps), all notes and the flowchart carry the final numbers.
 
 ## Your morning
 
 | Time | Do |
 |---|---|
 | 09:00 | `git pull`. Read FINAL_STUDY §1–9 and the flowchart. The laptop is free; no runs are going. |
-| 11:00 | Run‑through, changing speaker every two slides (A 1–2, B 3–4, C 5–6, A 7–8, B 9–10, C 11–12, A 13–14, B 15–16; 13:15 total). Go/no‑go on Nahush's cloud demo. |
+| 11:00 | Run‑through, changing speaker every two slides (A 1–2, B 3–4, C 5–6, A 7–8, B 9–10, C 11–12, A 13–14, B 15–17; ≈ 13:45 total). Go/no‑go on Nahush's cloud demo. |
 | by 12:00 | Upload `presentation/Final_L4_LoadBalancer_Team9.pptx` (or the PDF) to the class Drive folder; pick the slot. |
 | 12:00–14:30 | Study plan at the top of FINAL_STUDY.md; viva questions out loud (Presenter Guide §6, Q1–49). |
 | 14:15 | Demo check (from `l4-load-balancer/`): `source ../.venv/bin/activate`, `make test`, `DURATION=30s scripts/run_experiment.sh configs/sweep.yaml results/live 5 consistent`, `python3 analysis/analyze_run.py results/live`. Dry run at 09:34 passed: 18 % remapped, 0 % needless, p99 12.7 ms. |
