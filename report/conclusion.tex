@@ -1,10 +1,12 @@
 We built a layer-4 load balancer and a test bed that make the trade-offs between its routing policies measurable,
-and ran \nRunsAll experiments over skew, churn, gray failure, load and pool size. Four lessons stand out. First,
-when backends keep per-client state, affinity is worth more than balance: the sticky policies' tail latency was
-4--7$\times$ lower than round robin's. Second, consistent hashing delivers exactly the disruption theory predicts,
-but its savings are capped by how much spare capacity the remaining backends have. Third, a backend that slows down
-without failing is invisible to health checks and costly to client-oblivious balancing; balancing on live load is
-what catches it. Fourth, a published fix can misfire in a new regime: bounded loads needs a load signal that is not
-dominated by noise, and with a smoothed signal and a memory of client placements, our variant keeps affinity, avoids
-move-back storms and handles slow backends best. Natural next steps are long-lived connections, so that churn produces
-real connection resets, a production-style lookup table such as Maglev's, and a kernel data path.
+and ran \nRunsAll{} experiments over skew, churn, gray failure, load, pool size and autoscaling. Four lessons stand
+out. First, when backends keep per-client state, affinity is worth more than balance: the sticky policies' tail
+latency was 4--7$\times$ lower than round robin's, and under an autoscaler they needed about half as many backends.
+Second, consistent hashing delivers exactly the disruption that theory predicts, but its savings are capped by how
+much spare capacity the remaining backends have. Third, a backend that slows down without failing is invisible to
+health checks and costly to client-oblivious balancing; balancing on live load catches it, and a small model trained
+on the balancer's own observations can detect it. Fourth, a published fix can misfire in a new regime. Bounded loads
+needs a load signal that is not dominated by noise; with a smoothed signal and a memory of client placements our
+variant keeps affinity, avoids move-back storms and handles slow backends well, and limiting how fast it moves
+clients keeps it from breaking down under load. Natural next steps are long-lived connections, so that churn
+produces real connection resets, and a kernel data path.

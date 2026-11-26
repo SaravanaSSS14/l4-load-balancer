@@ -1,15 +1,15 @@
 % Evaluation. Every number is a macro from numbers.tex (analysis/report_numbers.py).
 
-Unless stated otherwise, numbers are means over \nTrials trials at $\alpha = 1.0$; the sweep comprises \nRuns
-runs and \nRequests\,M measured requests. Paired comparisons use runs that share skew, churn level and seed, so
-the two policies saw identical traffic, and a Wilcoxon signed-rank test.
+Unless stated otherwise, the numbers below are means over \nTrials{} trials at $\alpha = 1.0$. The main sweep
+comprises \nRuns{} runs and \nRequests{}\,M measured requests. Paired comparisons use runs with the same skew, churn
+level and seed, so both policies saw identical traffic.
 
-\paragraph{Reproduced and new.} Some of what follows reproduces known results in our own system: consistent hashing
-moving about $1/N$ of clients against $(N-1)/N$ for hash-mod-$N$~\cite{karger1997consistent}, load-aware dispatch
-beating independent queues, bounded loads trading balance for affinity through $\varepsilon$~\cite{mirrokni2018bounded},
-and Maglev's table being more even than a ring~\cite{eisenbud2016maglev}. Everything else is newly generated: the
-side-by-side measurement under skew, churn, gray failure and load with a per-client state model, the misfiring of
-bounded loads with short connections, our three variants, and the spill feedback loop at high load.
+\paragraph{Reproduced and new.} Part of what follows reproduces known results in our own system: consistent hashing
+moves about $1/N$ of the clients and hash-mod-$N$ about $(N-1)/N$~\cite{karger1997consistent}, dispatching on live
+load beats independent queues, bounded loads trades balance for affinity through $\varepsilon$~\cite{mirrokni2018bounded},
+and Maglev's table is more even than a ring~\cite{eisenbud2016maglev}. The rest is new: the side-by-side measurement
+under skew, churn, gray failure and load with a per-client state model, the misfiring of bounded loads with short
+connections, our three variants, and the spill feedback loop at high load.
 
 \subsection{Balance or affinity}
 \label{sec:tradeoff}
@@ -17,22 +17,23 @@ bounded loads with short connections, our three variants, and the spill feedback
 \begin{figure}[t]
   \centering
   \fig{tradeoff}{\columnwidth}
-  \caption{Balance against tail latency ($\alpha=1.0$, no churn). Labels give each policy's cache hit rate.}
+  \caption{Balance against tail latency ($\alpha=1.0$, no churn). Points of a group overlap; the labels give the
+  group's cache hit rate.}
   \label{fig:tradeoff}
 \end{figure}
 
-Figure~\ref{fig:tradeoff} shows the central trade-off. The client-oblivious policies balance load almost
-perfectly (Jain's index \jainRR for \pRR, \jainLL for \pLL) but every backend sees every client, so only \hitRR
-of requests find their client's session warm and the p99 is \pnnRR\,ms (\pRR) and \pnnLL\,ms (\pLL). The hash
-policies are visibly less even (\jainHash for \pHash, \jainCH for \pCH) yet keep every client on one backend, hit
-the cache \hitHash of the time and reach a p99 of \pnnHash\,ms and \pnnCH\,ms. \pHash beats \pRR on p99 in
-\winsHashRR paired runs ($p = \pvalHashRR$). With an $8\times$ miss penalty and moderate load, affinity is worth
-far more than balance. \pLL is the best of the client-oblivious policies (\winsLLRR paired wins over \pRR,
-$p=\pvalLLRR$): it cannot keep caches warm, but it steers around queues.
+Figure~\ref{fig:tradeoff} shows the central trade-off. The client-oblivious policies balance load almost perfectly
+(Jain's index \jainRR for \pRR and \jainLL for \pLL), but every backend sees every client, so only \hitRR of
+requests find their client's session warm, and the p99 is \pnnRR{}\,ms for \pRR and \pnnLL{}\,ms for \pLL. The hash
+policies are visibly less even (\jainHash for \pHash, \jainCH for \pCH), yet they keep each client on one backend,
+hit the cache \hitHash of the time and reach a p99 of \pnnHash{}\,ms and \pnnCH{}\,ms. \pHash beat \pRR on p99 in
+\winsHashRR{} paired runs ($p = \pvalHashRR$). With an $8\times$ miss penalty and moderate load, affinity is worth
+far more than balance. \pLL is the best of the client-oblivious policies (\winsLLRR{} paired wins over \pRR,
+$p = \pvalLLRR$): it cannot keep caches warm, but it steers around queues.
 
-Skew sharpens the difference in balance without changing the ranking: at $\alpha=1.4$ the hottest client carries
-9\% of all traffic and \pCH's index falls to \jainHiCH while \pLL stays at \jainHiLL; p99 stays at \pnnHiCH\,ms
-for \pCH against \pnnHiLL\,ms for \pLL.
+Skew widens the difference in balance without changing the ranking. At $\alpha = 1.4$ the hottest client carries 9\%
+of all traffic and \pCH's index drops to \jainHiCH, while \pLL stays at \jainHiLL; the p99 stays at \pnnHiCH{}\,ms for
+\pCH against \pnnHiLL{}\,ms for \pLL.
 
 \subsection{Churn}
 \label{sec:churn}
@@ -41,27 +42,28 @@ for \pCH against \pnnHiLL\,ms for \pLL.
   \centering
   \fig{remap}{\columnwidth}
   \caption{Clients remapped per backend failure, split into clients that had to move and clients moved although
-  their backend was still up.}
+  their backend was still up. Black marks: the fraction predicted from our hash function.}
   \label{fig:remap}
 \end{figure}
 
-When one of five backends fails, \pHash moves \measRemapHash ($\pm$\measRemapSdHash) of clients and \pCH
-\measRemapCH ($\pm$\measRemapSdCH) (Figure~\ref{fig:remap}). Re-implementing our hash function and applying it to
-the 80 real client addresses for the backends the churn script stopped predicts \predRemapHash and
-\predRemapCH respectively, so the measurement matches theory closely. Under \pHash, \needlessHash of clients move
-although their backend is still up; under \pCH, \needlessCH. \pCH remaps fewer clients than \pHash in
-\winsCHHashRemap paired runs ($p=\pvalCHHashRemap$), while their p99 under no churn is statistically
-indistinguishable ($p=\pvalCHHashPnn$).
+When one of five backends fails, \pHash moves \measRemapHash{} ($\pm$\measRemapSdHash) of the clients and \pCH
+\measRemapCH{} ($\pm$\measRemapSdCH) (Figure~\ref{fig:remap}). Applying our own hash function to the 80 real client
+addresses, for the backends the churn script actually stopped, predicts \predRemapHash and \predRemapCH, so the
+measurements match the theory closely. Under \pHash, \needlessHash of all clients move although their backend is
+still up; under \pCH, \needlessCH. \pCH remaps fewer clients than \pHash in \winsCHHashRemap{} paired runs
+($p = \pvalCHHashRemap$), while their p99 without churn is statistically indistinguishable ($p = \pvalCHHashPnn$).
 
-Fewer remaps save fewer cache misses than one might expect. After a failure, 80 clients share four backends and
-the busiest one holds 24--28 clients, more than its 24-entry cache, under \emph{both} hashing policies; that
-capacity cost is paid regardless of how clients are remapped, and \pCH only saves the cold misses of needlessly
-moved clients. Minimal disruption pays in proportion to spare cache capacity.
+Fewer remaps save fewer cache misses than one might expect. After a failure, 80 clients share four backends and the
+busiest one holds 24--28 clients, more than its 24-entry cache, under \emph{both} hashing policies. That capacity cost
+is paid however the clients are remapped; \pCH only saves the cold misses of the clients that did not need to move.
+Minimal disruption pays off in proportion to the spare cache capacity that is left.
 
-The balancer notices a stopped backend \detDownMed\,ms (median; p95 \detDownPns\,ms, \detDownN failures) after
-\texttt{docker stop} is issued and a restarted one \detUpMed\,ms after \texttt{docker start}. Because a stopped
-container sends no RST, requests in flight on it time out rather than being reset; with short connections only a
-handful are affected per event, so we treat the remap fraction as the primary churn metric.
+The balancer notices a stopped backend \detDownMed{}\,ms after \texttt{docker stop} is issued (median; p95
+\detDownPns{}\,ms, \detDownN{} failures) and a restarted one \detUpMed{}\,ms after \texttt{docker start}. A stopped
+container sends no RST, so requests in flight on it time out rather than being reset. With short connections only a
+handful are affected per event, which is why we treat the remap fraction as the main churn metric. Once the balancer
+has marked a backend down it sends it nothing: across all failures, 2 of 7.8 million requests failed in that period,
+and the dead backend's own log shows none served.
 
 \subsection{Gray failure}
 \label{sec:gray}
@@ -70,16 +72,18 @@ handful are affected per event, so we treat the remap fraction as the primary ch
   \centering
   \fig{gray_failure}{\textwidth}
   \caption{Gray failure: backend-3 becomes $4\times$ slower 15\,s into the run but keeps passing health checks.
-  Left: p99 before and after (failures count as 2\,s). Right: backend-3's share of served requests over time.}
+  Left: p99 before and after the slowdown (failures count as 2\,s). Right: backend-3's share of requests over
+  time, one run per policy.}
   \label{fig:gray}
 \end{figure*}
 
 A backend that slows down but stays healthy is the case health checks cannot catch (Figure~\ref{fig:gray}). \pRR
 keeps sending it a fifth of the traffic, more than it can now serve; its queue grows without bound and
-\grayFailRR of \emph{all} requests time out. Every other policy loses none. \pHash and \pCH do not react at all
-(backend-3 keeps \grayShareCH of served requests), and the clients pinned to it pay; \pLL, \pBCH and \pSB see
-the slow backend's open connections pile up and send it less (\pSB: \grayShareSB). \pSB ends with the lowest
-p99 after the slowdown, \grayPnnSB\,ms, against \grayPnnCH\,ms for \pCH and \grayPnnHash\,ms for \pHash.
+\grayFailRR{} of \emph{all} requests time out. No other policy loses any. \pHash and \pCH do not react at all
+(backend-3 keeps \grayShareCH of the requests), and the clients pinned to it pay for that. \pLL, \pBCH and our
+sticky policies see the slow backend's open connections pile up and send it less (\pSB: \grayShareSB). Of all eleven
+policies, \pSBlat ends with the lowest p99 after the slowdown, \grayPnnSBlat{}\,ms, against \grayPnnSB{}\,ms for
+\pSB, \grayPnnCH{}\,ms for \pCH and \grayPnnHash{}\,ms for \pHash.
 
 \subsection{Capacity}
 \label{sec:capacity}
@@ -88,31 +92,33 @@ p99 after the slowdown, \grayPnnSB\,ms, against \grayPnnCH\,ms for \pCH and \gra
   \centering
   \fig{load_sweep}{\columnwidth}
   \caption{p99 against offered load ($\alpha=1.0$, no churn); failures count as 2\,s. The dashed line is the
-  100\,ms objective used to define capacity.}
+  100\,ms objective that defines capacity.}
   \label{fig:load}
 \end{figure}
 
-At our normal load the hash policies' backends are only $\sim$20\% busy, so the trade-off above shows only one
-side. Figure~\ref{fig:load} raises the offered load from 1{,}200 to 4{,}800 requests per second. Defining capacity
-as the highest load with p99 under 100\,ms and under 1\% failed requests, \pRR sustains \capRR, \pLL \capLL,
-\pPtwoC~\capPtwoC, \pHash \capHash, \pCH \capCH, \pBCH \capBCH and \pSB \capSB requests per second. The
-client-oblivious policies collapse just above our normal load: every request is a likely cache miss, so the
-backends saturate, queues grow and requests time out. Keeping clients warm roughly triples capacity.
+At our normal load the hash policies' backends are only about 20\% busy, so the trade-off above shows only one side
+of the picture. Figure~\ref{fig:load} raises the offered load from 1{,}200 to 4{,}800 requests per second. We define
+capacity as the highest load at which the p99 stays under 100\,ms and fewer than 1\% of requests fail. By this
+measure \pRR sustains \capRR, \pLL \capLL, \pPtwoC~\capPtwoC, \pHash \capHash, \pCH \capCH, \pBCH \capBCH and \pSB
+\capSB{} requests per second. The client-oblivious policies collapse just above our normal load: almost every request
+is a cache miss, so the backends saturate, queues grow and requests time out. Keeping clients warm roughly triples
+capacity.
 
-Our sticky variants break earlier: \pSB and \pSBtwo at \capSB requests per second and \pSBlat at \capSBlat,
-against \capCH for \pCH and \capMG for \pMG. Their cache hit rates explain why. At 3{,}600 requests per second the
-policies that never move a client keep \hitLoadCH of requests warm, while \pSB falls to \hitLoadSB, \pSBtwo to
-\hitLoadSBtwo and \pSBlat to \hitLoadSBlat, each exactly where its tail latency breaks. Under load the cap moves
-some clients; a moved client is a cache miss on its new backend, roughly eight times as expensive; that backend
-becomes busier and moves clients in turn. Balancing by moving warm clients creates the load it is trying to shed.
-We first suspected \emph{herding} of spilled clients onto one ring neighbour and built \pSBtwo to spread them;
-that it did not help (p99 \pnnLoadSBtwo\,ms against \pnnLoadSB\,ms) is what pointed to the feedback loop.
-Weighting load by latency (\pSBlat) amplifies it, because the misses themselves raise latency.
+Our sticky variants break earlier: \pSB and \pSBtwo at \capSB{} requests per second and \pSBlat at \capSBlat, against
+\capCH for \pCH and \capMG for \pMG. Their cache hit rates show why. At 3{,}600 requests per second the policies that
+never move a client keep \hitLoadCH of requests warm, while \pSB falls to \hitLoadSB, \pSBtwo to \hitLoadSBtwo and
+\pSBlat to \hitLoadSBlat, each at the load where its tail latency breaks. Under load the cap starts to move clients. A
+moved client is a cache miss on its new backend, about eight times as expensive, so that backend becomes busier and
+starts moving clients in turn: balancing by moving warm clients creates the very load it tries to shed. We first
+suspected that spilled clients \emph{herded} onto one ring neighbour, and built \pSBtwo to spread them. That it did
+not help (p99 \pnnLoadSBtwo{}\,ms against \pnnLoadSB{}\,ms) is what pointed us to the feedback loop. Weighting load by
+latency (\pSBlat) makes the loop worse, because the misses themselves raise latency. Section~\ref{sec:ext} shows that
+limiting how fast clients may spill breaks the loop.
 
-The balancer's own CPU cost is about \cpuHash\% of a core per 1{,}000 requests per second, nearly the same for every
-policy: forwarding connections dominates and the routing decision itself is negligible. Above about 4{,}000 requests
-per second the test bed itself (generator, switch and balancer) uses most of the machine's 16 cores, so we do not
-interpret results beyond 3{,}600 requests per second.
+The balancer's own CPU cost is about \cpuHash{}\% of a core per 1{,}000 requests per second and nearly the same for
+every policy: forwarding connections dominates, and the routing decision itself is negligible. Above about 4{,}000
+requests per second the test bed as a whole (generator, switch and balancer) uses most of the machine's 16 cores, so
+we do not interpret results beyond 3{,}600 requests per second.
 
 \subsection{Why: a queueing model}
 \label{sec:why}
@@ -120,16 +126,17 @@ interpret results beyond 3{,}600 requests per second.
 \begin{figure}[t]
   \centering
   \fig{queue_model}{\columnwidth}
-  \caption{Mean queue wait per backend: G/G/2 model (Allen--Cunneen) against measurement.}
+  \caption{Mean queue wait per backend: G/G/2 model (Allen--Cunneen) against measurement. Each point is one backend
+  in one run.}
   \label{fig:model}
 \end{figure}
 
-We model each backend as a G/G/2 queue and predict its mean wait with the Allen--Cunneen approximation,
-$W_q \approx W_q^{M/M/2}\,(C_a^2 + C_s^2)/2$, using only the backend's own measured arrival rate and service-time
-distribution; $C_a^2 = 1/5$ for \pRR, whose backends receive every fifth request, and 1 for the hash policies,
-which thin Poisson client streams at random. Figure~\ref{fig:model} compares prediction and measurement: the model
-predicts \pRR's waits within a factor of \qRatioRR and the hash policies' within \qRatioHash--\qRatioCH (log
-correlation \qCorr). For \pLL it over-predicts by \qRatioLL$\times$, even though \pLL runs its backends at a
-higher utilisation than \pRR (\qRhoLL vs \qRhoRR): the model treats backends as independent queues, while \pLL
-sends each connection to the currently shortest one. The gap measures what dispatching on live load is worth;
-\pBCH, also load-aware, shows the same effect (\qRatioBCH$\times$).
+We model each backend as a G/G/2 queue and predict its mean wait with the Allen--Cunneen
+approximation~\cite{allen1990probability}, $W_q \approx W_q^{M/M/2}\,(C_a^2 + C_s^2)/2$, using only that backend's
+measured arrival rate and service-time distribution. $C_a^2 = 1/5$ for \pRR, whose backends receive every fifth
+request, and 1 for the hash policies, which thin Poisson client streams at random. Figure~\ref{fig:model} compares
+prediction and measurement. The model predicts \pRR's waits within a factor of \qRatioRR{} and the hash policies'
+within \qRatioHash--\qRatioCH{} (log correlation \qCorr). For \pLL it over-predicts by \qRatioLL{}$\times$, although
+\pLL runs its backends at the same utilisation as \pRR (\qRhoLL): the model treats backends as independent queues,
+while \pLL sends each connection to the currently shortest one. The gap measures what dispatching on live load is
+worth, and \pBCH, also load-aware, shows the same effect (\qRatioBCH{}$\times$).

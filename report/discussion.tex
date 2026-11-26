@@ -1,24 +1,26 @@
 \paragraph{The service model decides the winner.} Which policy ``wins'' depends on how much a backend gains from
-having seen a client before, relative to how much it suffers from extra load. With an 8$\times$ miss penalty and
-moderate load, affinity dominates. With no per-client state, client-oblivious policies would lose nothing by
-moving clients, and \pLL would be the natural choice. We chose the model deliberately and report the calibration
-that motivated it (\S\ref{sec:model}), but the ranking should be read as conditional on it.
+having seen a client before, compared with how much it suffers from extra load. With an $8\times$ miss penalty and
+moderate load, affinity dominates. If backends kept no per-client state, the client-oblivious policies would lose
+nothing by moving clients, and \pLL would be the natural choice. We chose the model deliberately and report the
+calibration that led to it (\S\ref{sec:model}), but the ranking should be read as conditional on it.
 
-\paragraph{Failures look like timeouts, not resets.} Stopping a container removes its network namespace, so no
-RST is ever sent for its in-flight connections; the balancer's copy simply stalls until the client gives up after
-2\,s. Our requests are short, so only a handful are in flight at any failure, and the remap fraction is the more
-informative churn metric. Long-lived connections, and a balancer that actively closes connections to a backend
-its health check has marked down, are the obvious next steps.
+\paragraph{Failures look like timeouts, not resets.} Stopping a container removes its network namespace, so no RST
+is sent for its open connections; the balancer's side simply stalls until the client gives up after 2\,s. Our
+requests are short, so only a handful are in flight when a backend fails, and the remap fraction says more about
+churn than the count of failed requests does. Long-lived connections, and a balancer that actively closes
+connections to a backend its health check has marked down, are the obvious next steps.
 
-\paragraph{Scale and validity.} Each cell ran \nTrials trials of 45\,s rather than the 5-minute runs we had
-planned; 5-minute runs under churn give the same answers (\S\ref{sec:ext}), and each 45\,s run still measures about
-51{,}000 requests, so a p99 rests on about 500 samples above it. All runs used one machine; the laptop switched from
-mains to battery (and a power-saving CPU profile) between trials, and comparing the 44 cells measured under both
-showed median shifts of +0.9\% (p50) and $-$1.3\% (p99) with fairness and hit rates unchanged, because latency here
-is dominated by service time and queueing. The balancer is a userspace proxy in Docker; the whole path adds a median
-\ovTcp\,ms per TCP request, so we claim the comparison between policies, not the absolute numbers.
+\paragraph{Scale and validity.} We ran \nTrials{} trials of 45\,s per setting instead of the 5-minute runs we had
+planned. Five-minute runs under churn give the same answers (\S\ref{sec:ext}), and each 45\,s run still measures about
+51{,}000 requests, so a p99 rests on roughly 500 samples above it. All runs used one machine, which keeps them
+comparable. The laptop switched from mains to battery (and to a power-saving CPU profile) between some trials;
+across the 44 cells measured under both, the median shifts were +0.9\% (p50) and $-$1.3\% (p99), with fairness and
+hit rates unchanged, because latency here is dominated by service time and queueing. The host clock was stepped by
+NTP during one of our runs; latency is measured on a monotonic clock and was not affected. The balancer is a
+userspace proxy in Docker and the whole path adds a median of \ovTcp{}\,ms per TCP request, so we claim the
+comparison between policies, not the absolute numbers.
 
-\paragraph{Workload.} With 80 clients and keys pinned to one client per region, the hottest client carries 2--9\%
-of traffic. That limits how uneven hashing can get; our heavy-hitter runs show what happens with a single client at
-30\%. The backend service model (two workers, a 24-client cache, an $8\times$ miss penalty) is our choice, and the
-ranking between balance and affinity depends on it.
+\paragraph{Workload.} With 80 clients and every key pinned to one client per region, the hottest client carries
+2--9\% of the traffic. That limits how uneven hashing can get; our heavy-hitter runs show what happens with a single
+client at 30\%. The backend service model (two workers, a 24-client cache and an $8\times$ miss penalty) is our
+choice, and the ranking between balance and affinity depends on it.

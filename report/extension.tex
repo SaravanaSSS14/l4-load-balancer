@@ -1,16 +1,17 @@
-% Extensions beyond the main sweep. Numbers are macros from numbers.tex.
+% Extensions beyond the main sweep. Numbers are macros from numbers.tex, except the last four paragraphs, which
+% report the follow-up experiments (figures/ext2/, scripts/analyze_ext2.sh).
 
 \paragraph{Sticky bounded consistent hashing.} Table~\ref{tab:sticky} compares \pSB with the policies it builds on.
 Smoothing removes the spurious spills of \pBCH: at $\alpha=1.4$ \pSB keeps \hitHiSB of requests warm against
-\hitHiBCH for \pBCH, and its p99 is \pnnHiSB\,ms against \pnnHiBCH\,ms. The placement memory removes the move-back
-after a recovery: when a failed backend returns, \pCH moves \remapUpCH of clients back onto a cold backend and \pHash
-\remapUpHash, while \pSB moves \remapUpSB (\winsSBCHUp paired runs, $p=\pvalSBCHUp$). Under churn \pSB's p99 (\pnnChurnSB\,ms at $\alpha=1.0$ with churn
-every 5\,s) is well below \pCH's (\pnnChurnCH\,ms) and within about a millisecond of the best, \pMG
-(\pnnChurnMG\,ms); \pSB and \pSBtwo are the only policies that move almost no clients when a failed backend
-returns. Its limit is equally clear: at our
-concurrency the cap, with its one connection of slack, never binds in steady state, so under heavy skew \pSB is no
-more even than \pCH (Jain \jainHiSB vs \jainHiCH). With regions switched on, connections live longer, more are open
-per backend and the cap starts to bind (Jain \regJainSB vs \regJainCH).
+\hitHiBCH for \pBCH, and its p99 is \pnnHiSB{}\,ms against \pnnHiBCH{}\,ms. The placement memory removes the move-back
+after a recovery. When a failed backend returns, \pCH moves \remapUpCH of the clients back onto a cold backend and
+\pHash \remapUpHash, while \pSB moves \remapUpSB (\winsSBCHUp{} paired runs, $p=\pvalSBCHUp$). Under churn every 5\,s,
+\pSB's p99 at $\alpha=1.0$ (\pnnChurnSB{}\,ms) is well below \pCH's (\pnnChurnCH{}\,ms) and within about a millisecond
+of the best policy, \pMG (\pnnChurnMG{}\,ms), and \pSB and \pSBtwo are the only policies that move almost no clients
+when a failed backend returns. The limit of the design is just as clear: at our concurrency the cap, with its one
+connection of slack, never binds in steady state, so under heavy skew \pSB is no more even than \pCH (Jain \jainHiSB
+vs \jainHiCH). With regions switched on, connections live longer, more of them are open per backend, and the cap
+starts to bind (Jain \regJainSB vs \regJainCH).
 
 \begin{table}[t]
   \centering
@@ -32,38 +33,77 @@ per backend and the cap starts to bind (Jain \regJainSB vs \regJainCH).
   \label{tab:sticky}
 \end{table}
 
-\paragraph{Refinements and the Maglev baseline.} \pSBtwo behaves like \pSB under churn (p99 \pnnChurnSBtwo\,ms,
-\remapUpSBtwo moved on recovery) but does not raise capacity (\S\ref{sec:capacity}). \pSBlat is the best of all
-eleven policies in the gray failure: after the slowdown its p99 is \grayPnnSBlat\,ms against \grayPnnSB\,ms for
-\pSB and \grayPnnCH\,ms for \pCH, and the slow backend's share of served requests falls to \grayShareSBlat; the
-price is jumpier behaviour under churn and the lowest capacity of the sticky family. \pMG answers the question
-the ring left open: with the same hash and the same clients its Jain index is \jainMG against \jainCH for \pCH at
-$\alpha=1.0$ (\jainHiMG vs \jainHiCH at $\alpha=1.4$), while it moves \remapDownMG of clients per failure, so most
-of consistent hashing's imbalance in our runs comes from the ring construction rather than from client skew.
+\paragraph{Refinements and the Maglev baseline.} \pSBtwo behaves like \pSB under churn (p99 \pnnChurnSBtwo{}\,ms,
+\remapUpSBtwo moved on recovery) but does not raise capacity (\S\ref{sec:capacity}). \pSBlat handles the gray
+failure best of all eleven policies: after the slowdown its p99 is \grayPnnSBlat{}\,ms, against \grayPnnSB{}\,ms for
+\pSB and \grayPnnCH{}\,ms for \pCH, and the slow backend's share of requests falls to \grayShareSBlat. The price is
+jumpier behaviour under churn and the lowest capacity of the sticky family. \pMG answers the question that the ring
+left open. With the same hash and the same clients, its Jain index is \jainMG against \jainCH for \pCH at
+$\alpha=1.0$ (\jainHiMG vs \jainHiCH at $\alpha=1.4$), while it moves \remapDownMG of the clients per failure. Most
+of consistent hashing's imbalance in our runs therefore comes from the ring construction, not from client skew.
 
-\paragraph{Ablation.} Which of the two changes does the work? With smoothing only, the hit rate at $\alpha=1.4$ is
-\abHitSmooth but \abUpSmooth of clients still move back after a recovery. With memory only, \abUpMemory move back:
-the noisy instantaneous signal keeps pushing clients over the cap, which invalidates their remembered placement. With
-neither, \abUpNeither. Only the combination reaches \abUpBoth: the memory is only as good as the signal that decides
-when to override it.
+\paragraph{Ablation.} Which of the two changes does the work? With smoothing alone, the hit rate at $\alpha=1.4$ is
+\abHitSmooth, but \abUpSmooth of the clients still move back after a recovery. With memory alone, \abUpMemory move
+back: the noisy instantaneous signal keeps pushing clients over the cap, which overwrites their remembered placement.
+With neither, \abUpNeither. Only the combination gets down to \abUpBoth. The memory is only as good as the signal
+that decides when to override it.
 
-\paragraph{Bounded loads, $\varepsilon$.} Sweeping \pBCH's $\varepsilon$ at $\alpha=1.4$ traces the trade-off
-directly: $\varepsilon=0.1$ gives Jain \jainEpsA, a \hitEpsA hit rate and a p99 of \pnnEpsA\,ms; $\varepsilon=2$
-gives \jainEpsC, \hitEpsC and \pnnEpsC\,ms. Tight balance costs affinity; \pSB tries to keep the cap but spend it
-only on sustained overload.
+\paragraph{Bounded loads, $\varepsilon$.} Sweeping \pBCH's $\varepsilon$ at $\alpha=1.4$ traces its trade-off
+directly: $\varepsilon=0.1$ gives Jain \jainEpsA, a \hitEpsA hit rate and a p99 of \pnnEpsA{}\,ms, while
+$\varepsilon=2$ gives \jainEpsC, \hitEpsC and \pnnEpsC{}\,ms. Tight balance costs affinity. \pSB keeps the cap but
+spends it only on sustained overload.
 
-\paragraph{Heavy hitter.} In our main workload the hottest \emph{client} carries 2--9\% of traffic, because each
-key is pinned to one client per region. Real deployments can have heavier clients, such as a large NAT gateway. With
-one client sending 30\% of all requests, the hash policies must put it on a single backend: \pHash reaches a p99 of
-\heavyPnnHash\,ms and \pCH \heavyPnnCH\,ms, against \heavyPnnLL\,ms for \pLL and \heavyPnnSB\,ms for \pSB.
+\paragraph{Heavy hitter.} In our main workload the hottest \emph{client} carries 2--9\% of the traffic, because each
+key is pinned to one client per region. Real deployments can have much heavier clients, such as a large NAT gateway.
+With one client sending 30\% of all requests, the hash policies have to put it on a single backend, yet they keep a
+low tail: \pHash reaches a p99 of \heavyPnnHash{}\,ms and \pCH \heavyPnnCH{}\,ms, against \heavyPnnLL{}\,ms for \pLL
+and \heavyPnnSB{}\,ms for \pSB. At our load that client sends about 360 requests per second, which a backend with a
+warm cache absorbs easily.
 
-\paragraph{Pool size.} With ten backends, a failure moves \tenRemapHash of clients under \pHash and
-\tenRemapCH under \pCH, against \tenPredHash and \tenPredCH predicted: the gap widens as $(N-1)/N$ against $1/N$.
+\paragraph{Pool size.} With ten backends, a failure moves \tenRemapHash of the clients under \pHash and \tenRemapCH
+under \pCH, against \tenPredHash and \tenPredCH predicted: the gap widens as $(N-1)/N$ against $1/N$.
 
 \paragraph{Geography.} With the four regions' delay and loss switched on, every policy's p50 lies between
-\regPfiftyCH and \regPfiftyRR\,ms and p99 between \regPnnCH and \regPnnRR\,ms: the network dominates, but the
-ranking survives, with the hash policies about 14\,ms faster at the median.
+\regPfiftyCH and \regPfiftyRR{}\,ms and its p99 between \regPnnCH and \regPnnRR{}\,ms. The network now dominates, but
+the ranking survives, with the hash policies about 14\,ms faster at the median.
 
-\paragraph{Run length.} Five-minute runs under churn give p99 of \longPnnCH\,ms (\pCH) and \longPnnSB\,ms (\pSB)
-against \shortPnnCH\,ms and \shortPnnSB\,ms in the 45\,s runs, and remap fractions of \longRemapHash (\pHash) and
-\longRemapCH (\pCH), so the shorter runs used in the sweep give the same answers.
+\paragraph{Run length.} Five-minute runs under churn give a p99 of \longPnnCH{}\,ms (\pCH) and \longPnnSB{}\,ms
+(\pSB), against \shortPnnCH{}\,ms and \shortPnnSB{}\,ms in the 45\,s runs, and remap fractions of \longRemapHash
+(\pHash) and \longRemapCH (\pCH). The shorter runs used in the sweep give the same answers.
+
+\paragraph{Autoscaling.} Our churn adds and removes backends on a fixed schedule; an autoscaler decides for itself.
+We started runs with 2 of 10 backends and let a target-tracking autoscaler start and stop containers every 3\,s to
+keep their average utilisation near 60\%, while the balancer found the new backends through its health checks. For
+the same 1{,}200 requests per second, \pRR and \pLL settled on 6.7 backends, the hash policies and \pSB on 3.0, and
+\pBCH on 4.0 (three trials each). Keeping clients warm is therefore also a matter of cost. Two caveats apply: the
+autoscaler tracks \emph{average} utilisation and cannot see one hot backend, and in one \pCH run it scaled in to two
+backends near the end, which sharply raised that run's tail.
+
+\paragraph{Damping the spill loop.} If spilled clients feed the loop described in \S\ref{sec:capacity}, limiting how
+fast clients can move should break it. We gave \pSB a spill budget: each backend may shed at most one client per
+100\,ms, unless it is at twice the cap. On the same seeds, this variant holds 3{,}600 requests per second like \pCH
+(\pSB: 2{,}400). At that load it keeps 100\% of requests warm with a p99 of 27\,ms, against 90\% and 316\,ms for \pSB.
+It keeps \pSB's other qualities: 0.1\% of clients move back after a recovery, and the slow backend of the gray
+failure is still shed (p99 15.8\,ms). The cost is about 2\,ms of extra p99 at our normal load, where a client
+sometimes waits on a busy backend instead of moving.
+
+\paragraph{Slow backends: severity and detection.} Repeating the gray failure with backend-3 $2\times$ and $8\times$
+slower (one run per policy) shows that the result does not hinge on our choice of $4\times$. \pRR loses 20\% of all
+requests at every severity, since it already runs its backends about two-thirds busy. \pCH never sheds the slow
+backend and reaches a p99 of 816\,ms at $8\times$, while \pSB stays at 19\,ms and \pSBlat at 16\,ms. Gray failures are
+hard precisely because different observers disagree about health~\cite{huang2017gray}, so we asked whether the
+balancer could spot one from its own connections. For every backend and second we computed its median and
+90th-percentile connection time over the last 3\,s and its share of requests, each relative to the other backends,
+and labelled the slow backend from our fault injection (about 22{,}000 backend-seconds). Tested on a policy it had
+not been trained on, a fixed rule (median at least twice the others') found the slow backend in 38 of 55 runs, while
+logistic regression found it in all 55, within a second, with 98\% of its alarms correct and alarms in 0.1\% of the
+backend-seconds of normal runs. The rule misses because fixed overheads dilute the slowdown, and because load-aware
+policies starve the slow backend, so that its falling share, not its latency, gives it away. Trained on $4\times$,
+the model also caught every $8\times$ run but only 3 of 6 at $2\times$: milder failures need training data of that
+severity.
+
+\paragraph{Fairness per client.} Jain's index is computed over backends, but users feel their own latency. Taking
+each client's own p99, the slowest client under the hash policies is 1.4--2.4$\times$ slower than the median client
+(\pCH 11.1 against 7.7\,ms, \pSB 19.3 against 7.9\,ms), against 1.3$\times$ under \pRR. Affinity makes clients less
+equal to each other, but the slowest client under any hash policy is still faster than \pRR's median client
+(50\,ms).

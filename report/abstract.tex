@@ -1,14 +1,12 @@
-A layer-4 load balancer's routing policy trades off load balance, tail latency and disruption when backends fail.
-We built one from scratch in Go, with a test bed that generates
-Zipf-skewed traffic, kills backends and slows one down without failing it, and compared eleven policies over
-\nRunsAll runs. With per-client state on the
-backends, policies that keep clients sticky had a 4--7$\times$ lower p99 than perfectly balanced round robin. A
-backend failure moved \measRemapHash of clients under hash-mod-$N$ and \measRemapCH under consistent hashing,
-matching the \predRemapHash and \predRemapCH we predict from our own hash function. When a backend slowed down but
-stayed healthy, round robin lost \grayFailRR of all requests while load-aware policies lost none. We found that
-consistent hashing with bounded loads misfires when connections are short, because its cap is checked against
-small, noisy connection counts, and propose sticky bounded hashing, which smooths the load signal and remembers
-client placements: it moves \remapUpSB of clients when a failed backend returns (against \remapUpCH for consistent
-hashing), and a latency-weighted variant handles slow backends best. We also show how spilling clients for balance
-backfires at high load. A G/G/2 queueing model explains the measured waits and shows least-loaded dispatch queues
-\qRatioLL$\times$ less than independent queues would.
+A layer-4 load balancer sees only addresses and ports, yet its routing policy decides how evenly load is spread,
+how long the slowest requests wait and how many clients are disturbed when a backend fails. We built one in Go,
+with a test bed that generates Zipf-skewed traffic, kills backends and slows one down without failing it, and
+compared eleven policies in \nRunsAll{} runs. With per-client state on the backends, sticky policies reach a
+4--7$\times$ lower p99 than perfectly balanced round robin. A backend failure moved \measRemapHash{} of
+clients under hash-mod-$N$ and \measRemapCH{} under consistent hashing, close to the \predRemapHash{} and
+\predRemapCH{} predicted from our own hash function. When a backend slowed down but stayed healthy, round robin lost
+\grayFailRR{} of all requests while load-aware policies lost none. Consistent hashing with bounded loads misfires
+with short connections, because its cap reacts to small, noisy connection counts. Our variant smooths the load
+signal and remembers client placements: it moves \remapUpSB{} of clients when a failed backend returns, against
+\remapUpCH{} for consistent hashing. Spilling clients for balance backfires at high load through a cache-miss
+feedback loop, and rate-limiting the spills removes it. A G/G/2 queueing model explains the measured waits.
