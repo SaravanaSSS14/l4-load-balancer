@@ -221,10 +221,11 @@ Change speaker every two slides (default — confirm at the run‑through): **A*
 ## 14. Demo (on Saravana's laptop, from `l4-load-balancer/`)
 
 ```sh
+source ../.venv/bin/activate      # once per terminal: python3 then has the analysis libraries
 make test
 DURATION=30s scripts/run_experiment.sh configs/sweep.yaml results/live 5 consistent
-../.venv/bin/python analysis/analyze_run.py results/live
-# second terminal:  docker compose logs -f lb
+python3 analysis/analyze_run.py results/live
+# second terminal (same folder):  docker compose logs -f lb
 ```
 
 Expect: tests `ok`; LB log `backend-2 is down (4 healthy)` about every 5 s; analysis ~33,000 requests, p99 ~10–13 ms, `remap on down ≈ 0.2, needless 0.0`. **If it fails:** say so, point at the screenshot on the demo slide (a real run), move on; offer to show it after. Usual causes: stale stack (`docker compose down`), another project's containers holding the subnets (`docker ps`).

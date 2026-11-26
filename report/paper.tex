@@ -3,6 +3,7 @@
 \documentclass[sigconf]{acmart}
 
 \usepackage{balance}
+\setlength{\emergencystretch}{1em} % no overfull lines in narrow columns
 \usepackage{booktabs}
 \usepackage{xspace}
 \usepackage{tikz}
@@ -156,9 +157,10 @@ two-method interface (\texttt{Rebuild} on pool changes, \texttt{Pick} per connec
 client address with FNV-1a followed by a splitmix64 finaliser, since FNV alone spreads short, similar strings
 poorly; \pCH uses 100 virtual nodes per backend; \pBCH uses $\varepsilon = 0.25$ unless stated.
 
-\paragraph{Churn.} The experiment script stops a backend container (\texttt{docker stop -t 0}) every $2P$ seconds
-and starts it again $P$ seconds later, cycling through the pool. The balancer is never told: it has to notice
-through its health checks, which took about 250\,ms after a stop and 550\,ms after a start.
+\paragraph{Churn.} Every $2P$ seconds the experiment script stops a backend container with
+\texttt{docker stop -t 0} and starts it again $P$ seconds later, cycling through the pool. The balancer is never
+told: it has to notice through its health checks, which took a median of \detDownMed\,ms after a stop and
+\detUpMed\,ms after a start.
 
 \subsection{Sticky bounded consistent hashing}
 \label{sec:sticky}
@@ -208,14 +210,14 @@ balancer can actually keep warm.
 \section{Methodology}
 \label{sec:method}
 
-\paragraph{Sweep.} We ran every combination of five policies, three skews ($\alpha \in \{0.6, 1.0, 1.4\}$) and
+\paragraph{Sweep.} We ran every combination of all eleven policies, three skews ($\alpha \in \{0.6, 1.0, 1.4\}$) and
 three churn levels (none; one backend stopped every 30\,s and restarted 15\,s later, ``every 15\,s''; and the same
-with a 5\,s period), three trials each with different seeds: 135 runs of 45\,s at $4 \times 300$ requests per
+with a 5\,s period), \nTrials trials each with different seeds: \nRuns runs of 45\,s at $4 \times 300$ requests per
 second, about 51{,}000 measured requests per run. The load was chosen in calibration so that \pRR runs at roughly
 two-thirds utilisation and does not collapse when one of five backends is down. Runs execute one at a time,
 unattended; the first 2\,s of each run are discarded.
 
-\paragraph{Gray failure.} In a separate set of runs ($\alpha = 1.0$, no churn, 3 trials per policy) backend-3
+\paragraph{Gray failure.} In a separate set of runs ($\alpha = 1.0$, no churn, \nTrials trials per policy) backend-3
 becomes $4\times$ slower 15\,s into the run while continuing to pass health checks. We compare the window 2--11\,s
 with 17\,s onwards.
 
@@ -226,7 +228,7 @@ $(t+0.5\,\text{s}, t+3\,\text{s}]$; the \emph{remap fraction} is the share of cl
 the \emph{needless} remap fraction counts only clients whose old backend was still up. We also count failed
 requests (timeouts, resets, connection errors) around each event, and the \emph{extra cache misses} it causes:
 misses in the 3\,s after the change minus what the pre-change hit rate would give for the same number of
-requests. We report means over the three trials with one standard deviation.
+requests. We report means over the \nTrials trials with one standard deviation.
 
 % RESULTS-START
 \section{Evaluation}

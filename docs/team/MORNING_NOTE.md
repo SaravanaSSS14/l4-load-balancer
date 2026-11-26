@@ -42,7 +42,8 @@ Deck (16 main + 13 backup slides), report (7 pages, no gaps), all notes and the 
 | 11:00 | Run‑through, changing speaker every two slides (A 1–2, B 3–4, C 5–6, A 7–8, B 9–10, C 11–12, A 13–14, B 15–16; 13:15 total). Go/no‑go on Nahush's cloud demo. |
 | by 12:00 | Upload `presentation/Final_L4_LoadBalancer_Team9.pptx` (or the PDF) to the class Drive folder; pick the slot. |
 | 12:00–14:30 | Study plan at the top of FINAL_STUDY.md; viva questions out loud (Presenter Guide §6, Q1–49). |
-| 14:15 | Demo check: `make test`, then `DURATION=30s scripts/run_experiment.sh configs/sweep.yaml results/live 5 consistent`. |
+| 14:15 | Demo check (from `l4-load-balancer/`): `source ../.venv/bin/activate`, `make test`, `DURATION=30s scripts/run_experiment.sh configs/sweep.yaml results/live 5 consistent`, `python3 analysis/analyze_run.py results/live`. Dry run at 09:34 passed: 18 % remapped, 0 % needless, p99 12.7 ms. |
+| 15:00 | Present: 15 min + 5 min Q&A, **Meeting Room 6121, CSIS Office** (not 6153; per the 25 Nov post — check the schedule sheet). |
 
 ## If something is wrong
 
