@@ -89,7 +89,22 @@ func NewPool(backends []*Backend, policy Policy) *Pool {
 }
 
 func (p *Pool) Backends() []*Backend { return p.all }
-func (p *Pool) Policy() Policy       { return p.policy }
+
+func (p *Pool) Policy() Policy {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.policy
+}
+
+// SetPolicy swaps the routing policy while the LB runs (the classroom demo,
+// cmd/live). The new policy starts from the current healthy set; anything it
+// remembers per client, such as sticky's table, starts empty.
+func (p *Pool) SetPolicy(policy Policy) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.policy = policy
+	policy.Rebuild(p.healthy)
+}
 
 func (p *Pool) rebuild() {
 	var healthy []*Backend

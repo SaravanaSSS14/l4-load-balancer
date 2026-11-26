@@ -5,6 +5,7 @@
 # Trials go round the outside so one full pass finishes first. Resumable.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/portable.sh
 
 python=${PYTHON:-python3}
 trials=${TRIALS:-2}
@@ -15,7 +16,7 @@ policies=${POLICIES:-"roundrobin hash leastloaded p2c consistent bounded sticky"
 sample_cpu() { # sample_cpu <file>: until killed
 	echo "ts_unix_ms,container,cpu_percent" > "$1"
 	while true; do
-		ts=$(date +%s%3N)
+		ts=$(now_ms)
 		docker stats --no-stream --format '{{.Name}},{{.CPUPerc}}' 2> /dev/null |
 			sed -e "s/^/$ts,/" -e 's/%$//' >> "$1" || true
 		sleep 1

@@ -8,15 +8,18 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -29,6 +32,11 @@ var (
 	cfg         *config.Config
 	pool        *balancer.Pool
 	dialTimeout = 200 * time.Millisecond
+
+	// removed holds the backends taken out of the pool by hand through the
+	// control API (live demo only): health checks keep them down until they
+	// are added back. LB_REMOVED lists the ones that start out removed.
+	removed = map[string]*atomic.Bool{}
 )
 
 func main() {
@@ -58,6 +66,17 @@ func main() {
 		log.Fatal("no backends in config")
 	}
 	pool = balancer.NewPool(backends, policy)
+	for _, b := range backends {
+		removed[b.ID] = new(atomic.Bool)
+	}
+	for _, id := range strings.Split(os.Getenv("LB_REMOVED"), ",") {
+		for _, b := range backends {
+			if b.ID == strings.TrimSpace(id) {
+				removed[b.ID].Store(true)
+				pool.SetUp(b, false)
+			}
+		}
+	}
 
 	events := openEvents("/results/lb_events.csv")
 	pool.OnChange = func(b *balancer.Backend, up bool, healthy int) {
@@ -85,6 +104,9 @@ func main() {
 	go serveTCP(cfg.Server.HTTPPort)
 	go serveUDP(cfg.Server.UDPPort)
 	go printStats(5 * time.Second)
+	if addr := os.Getenv("LB_CONTROL"); addr != "" {
+		go serveControl(addr)
+	}
 
 	log.Printf("lb running: policy=%s backends=%d", policy.Name(), len(backends))
 	<-ctx.Done()
@@ -95,14 +117,21 @@ func main() {
 // every interval. A failed dial marks it down, a good one marks it up again.
 func healthCheck(b *balancer.Backend, interval time.Duration) {
 	addr := net.JoinHostPort(b.Addr, strconv.Itoa(cfg.Server.TCPPort))
+	out := removed[b.ID]
 	for range time.Tick(interval) {
+		if out.Load() {
+			pool.SetUp(b, false)
+			continue
+		}
 		c, err := net.DialTimeout("tcp", addr, interval/2)
 		if err != nil {
 			pool.SetUp(b, false)
 			continue
 		}
 		c.Close()
-		pool.SetUp(b, true)
+		if !out.Load() {
+			pool.SetUp(b, true)
+		}
 	}
 }
 
@@ -241,6 +270,72 @@ func printStats(every time.Duration) {
 	for range time.Tick(every) {
 		log.Printf("[%s, %d healthy] %s", pool.Policy().Name(), pool.Healthy(), statsLine())
 	}
+}
+
+// serveControl is the classroom demo's handle on the LB (cmd/live): GET
+// /status reports the policy and every backend, POST /policy?name=X swaps
+// the policy. Only started when LB_CONTROL is set (scripts/live.sh), and
+// only reachable from server-net.
+func serveControl(addr string) {
+	type backendStatus struct {
+		ID      string `json:"id"`
+		Up      bool   `json:"up"`
+		Removed bool   `json:"removed"`
+		Active  int64  `json:"active"`
+		Served  int64  `json:"served"`
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/status", func(w http.ResponseWriter, r *http.Request) {
+		out := struct {
+			Policy   string          `json:"policy"`
+			Backends []backendStatus `json:"backends"`
+		}{Policy: pool.Policy().Name()}
+		for _, b := range pool.Backends() {
+			out.Backends = append(out.Backends, backendStatus{b.ID, b.Up(), removed[b.ID].Load(), b.Active(), b.Served()})
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(out)
+	})
+	mux.HandleFunc("/policy", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST only", http.StatusMethodNotAllowed)
+			return
+		}
+		p, err := balancer.New(r.URL.Query().Get("name"), cfg.LB.VirtualNodes, cfg.LB.BoundEpsilon, cfg.LB.StickyMaxAge)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		pool.SetPolicy(p)
+		log.Printf("policy switched to %s", p.Name())
+		fmt.Fprintln(w, p.Name())
+	})
+	// POST /backend?id=backend-3&removed=1 takes a backend out of the pool;
+	// removed=0 puts it back (it rejoins at its next good health check).
+	mux.HandleFunc("/backend", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST only", http.StatusMethodNotAllowed)
+			return
+		}
+		id, out := r.URL.Query().Get("id"), r.URL.Query().Get("removed") == "1"
+		for _, b := range pool.Backends() {
+			if b.ID != id {
+				continue
+			}
+			removed[id].Store(out)
+			if out {
+				pool.SetUp(b, false)
+				log.Printf("%s removed from the pool by hand", id)
+			} else {
+				log.Printf("%s added back to the pool by hand", id)
+			}
+			fmt.Fprintln(w, id)
+			return
+		}
+		http.Error(w, "unknown backend", http.StatusNotFound)
+	})
+	log.Printf("control API on %s", addr)
+	log.Fatal(http.ListenAndServe(addr, mux))
 }
 
 // eventLog records every pool change; the analysis lines these up against

@@ -10,6 +10,7 @@
 # has to notice through its health checks, like it would in real life.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/portable.sh
 
 config=$1
 run_dir=$2
@@ -20,7 +21,9 @@ mkdir -p "$run_dir"
 run_dir=$(cd "$run_dir" && pwd)
 cp "$config" "$run_dir/config.yaml"
 if [ -n "${DURATION:-}" ]; then
-	sed -i "s/^  duration: .*/  duration: $DURATION/" "$run_dir/config.yaml"
+	# no sed -i: GNU and BSD sed disagree on its argument
+	sed "s/^  duration: .*/  duration: $DURATION/" "$run_dir/config.yaml" > "$run_dir/config.yaml.tmp"
+	mv "$run_dir/config.yaml.tmp" "$run_dir/config.yaml"
 fi
 
 export RUN_CONFIG="$run_dir/config.yaml" RUN_DIR="$run_dir" LB_POLICY="$policy"
@@ -35,10 +38,10 @@ churn_loop() {
 	sleep "$period"
 	while true; do
 		local b=${victims[i % ${#victims[@]}]}
-		echo "$(date +%s%3N),$b,stop" >> "$run_dir/churn.csv"
+		echo "$(now_ms),$b,stop" >> "$run_dir/churn.csv"
 		docker compose stop -t 0 "$b" > /dev/null 2>&1
 		sleep "$period"
-		echo "$(date +%s%3N),$b,start" >> "$run_dir/churn.csv"
+		echo "$(now_ms),$b,start" >> "$run_dir/churn.csv"
 		docker compose start "$b" > /dev/null 2>&1
 		sleep "$period"
 		i=$((i + 1))

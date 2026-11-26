@@ -18,55 +18,57 @@ x-backend: &backend
     - ${RUN_DIR:-./results}:/results
 
 services:
+  # BACKEND_LOG (summary or each) makes backends 1-5 log who they serve; only
+  # scripts/live.sh sets it.
   backend-1:
     <<: *backend
-    environment: { SERVER_ID: backend-1 }
+    environment: { SERVER_ID: backend-1, BACKEND_LOG: "${BACKEND_LOG:-}" }
     networks: { backend-net: { ipv4_address: 10.30.0.11 } }
   backend-2:
     <<: *backend
-    environment: { SERVER_ID: backend-2 }
+    environment: { SERVER_ID: backend-2, BACKEND_LOG: "${BACKEND_LOG:-}" }
     networks: { backend-net: { ipv4_address: 10.30.0.12 } }
   backend-3:
     <<: *backend
     # SLOW_FACTOR / SLOW_AFTER turn backend-3 into a gray failure: slower,
     # but still passing health checks (see scripts/run_extensions.sh).
-    environment: { SERVER_ID: backend-3, SLOW_FACTOR: "${SLOW_FACTOR:-1}", SLOW_AFTER: "${SLOW_AFTER:-0s}" }
+    environment: { SERVER_ID: backend-3, BACKEND_LOG: "${BACKEND_LOG:-}", SLOW_FACTOR: "${SLOW_FACTOR:-1}", SLOW_AFTER: "${SLOW_AFTER:-0s}" }
     networks: { backend-net: { ipv4_address: 10.30.0.13 } }
   backend-4:
     <<: *backend
-    environment: { SERVER_ID: backend-4 }
+    environment: { SERVER_ID: backend-4, BACKEND_LOG: "${BACKEND_LOG:-}" }
     networks: { backend-net: { ipv4_address: 10.30.0.14 } }
   backend-5:
     <<: *backend
-    environment: { SERVER_ID: backend-5 }
+    environment: { SERVER_ID: backend-5, BACKEND_LOG: "${BACKEND_LOG:-}" }
     networks: { backend-net: { ipv4_address: 10.30.0.15 } }
 
   # Backends 6-10 only exist with COMPOSE_PROFILES=ten (pool-size experiment,
-  # configs/sweep10.yaml).
+  # configs/sweep10.yaml) or live (spares the presenter can add).
   backend-6:
     <<: *backend
-    profiles: [ten]
-    environment: { SERVER_ID: backend-6 }
+    profiles: [ten, live]
+    environment: { SERVER_ID: backend-6, BACKEND_LOG: "${BACKEND_LOG:-}" }
     networks: { backend-net: { ipv4_address: 10.30.0.16 } }
   backend-7:
     <<: *backend
-    profiles: [ten]
-    environment: { SERVER_ID: backend-7 }
+    profiles: [ten, live]
+    environment: { SERVER_ID: backend-7, BACKEND_LOG: "${BACKEND_LOG:-}" }
     networks: { backend-net: { ipv4_address: 10.30.0.17 } }
   backend-8:
     <<: *backend
-    profiles: [ten]
-    environment: { SERVER_ID: backend-8 }
+    profiles: [ten, live]
+    environment: { SERVER_ID: backend-8, BACKEND_LOG: "${BACKEND_LOG:-}" }
     networks: { backend-net: { ipv4_address: 10.30.0.18 } }
   backend-9:
     <<: *backend
-    profiles: [ten]
-    environment: { SERVER_ID: backend-9 }
+    profiles: [ten, live]
+    environment: { SERVER_ID: backend-9, BACKEND_LOG: "${BACKEND_LOG:-}" }
     networks: { backend-net: { ipv4_address: 10.30.0.19 } }
   backend-10:
     <<: *backend
-    profiles: [ten]
-    environment: { SERVER_ID: backend-10 }
+    profiles: [ten, live]
+    environment: { SERVER_ID: backend-10, BACKEND_LOG: "${BACKEND_LOG:-}" }
     networks: { backend-net: { ipv4_address: 10.30.0.20 } }
 
   lb:
@@ -74,6 +76,8 @@ services:
     command: ["lb"]
     environment:
       LB_POLICY: ${LB_POLICY:-}
+      LB_CONTROL: ${LB_CONTROL:-}   # set by scripts/live.sh only: policy switching API
+      LB_REMOVED: ${LB_REMOVED:-}   # live.sh only: backends that start out of the pool
     volumes:
       - ${RUN_CONFIG:-./configs/demo.yaml}:/config.yaml:ro
       - ${RUN_DIR:-./results}:/results
@@ -121,7 +125,35 @@ services:
         ipv4_address: 10.10.0.10
     depends_on: [switch]
 
+  # Classroom demo (scripts/live.sh): a web page on port 8000 from which
+  # people send traffic through the switch, one client address each, plus a
+  # simulated crowd. Only exists with COMPOSE_PROFILES=live.
+  live:
+    image: acnlb:dev
+    profiles: [live]
+    command: ["live"]
+    cap_add:
+      - NET_ADMIN
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      LIVE_ADMIN: ${LIVE_ADMIN:-}
+      AMPLIFY: ${AMPLIFY:-100}
+      CROWD_RPS: ${CROWD_RPS:-600}
+      MAX_RPS: ${MAX_RPS:-3600}
+    volumes:
+      - ${RUN_CONFIG:-./configs/live.yaml}:/config.yaml:ro
+    ports:
+      - "${LIVE_BIND:-0.0.0.0}:8000:8000"
+    networks:
+      client-net:
+        ipv4_address: 10.10.0.20
+      server-net:
+        ipv4_address: 10.20.0.20
+      public: {}
+    depends_on: [switch]
+
 networks:
+  public: {}                   # the only network with a way out: the live page's port
   client-net:
     internal: true
     ipam:

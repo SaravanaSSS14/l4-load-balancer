@@ -48,7 +48,9 @@ The three Docker networks are `internal`, so a request has no way round the swit
 
 ## Requirements
 
-- Docker with Compose v2 (`docker compose`), Linux host (tested on kernel 7.0, Docker 29.8, Compose v5)
+- Docker with Compose v2 (`docker compose`) on Linux (tested on kernel 7.0, Docker 29.8, Compose v5)
+  or macOS with Docker Desktop (the scripts avoid GNU-only `date` and `sed`; see `scripts/portable.sh`).
+  On a Mac every container shares Docker Desktop's VM, so absolute numbers differ from a Linux host.
 - Go 1.22 or newer, only for running the unit tests outside Docker
 - Python 3.10+ with `pip install -r analysis/requirements.txt` for the analysis and plots
 
@@ -78,6 +80,22 @@ To watch it live instead:
 ```sh
 LB_POLICY=hash docker compose up --build    # Ctrl-C to stop; docker compose down afterwards
 ```
+
+## Live classroom demo
+
+```sh
+TUNNEL=1 scripts/live.sh     # public https link via a temporary Cloudflare quick tunnel (brew install cloudflared)
+scripts/live.sh              # or: phones reach this machine over the local network
+```
+
+Open the printed projector link (`/screen`). People scan its QR code, type a name and send
+traffic from their phones: every tap sends 100 TCP requests (`AMPLIFY`) from that person's own client
+address through the switch and LB, and anyone can switch the LB's policy for everyone (5 s cooldown).
+A simulated crowd of 80 clients runs underneath (`CROWD_RPS`, default 600; the presenter's buttons on
+the projector page go up to 1,200). The screen shows the policy, req/s, p50/p99, cache hits, every
+backend, a leaderboard of names and a feed of events. `docker compose stop backend-3` shows a failure.
+Ctrl-C stops everything including the tunnel; it also stops by itself after `LIVE_MINUTES` (40).
+The code is `cmd/live`; the LB's policy-switching API (`LB_CONTROL`) is only switched on here.
 
 ## Experiments
 

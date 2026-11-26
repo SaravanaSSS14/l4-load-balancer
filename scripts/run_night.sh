@@ -15,13 +15,14 @@
 # DEADLINE (HH:MM, default 02:10): no new run starts after it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/portable.sh
 
 python=${PYTHON:-python3}
 export PYTHON="$python"
 duration=${DURATION:-45s}
 all="roundrobin hash leastloaded p2c consistent bounded sticky"
 
-deadline=$(date -d "${DEADLINE:-02:10}" +%s)
+deadline=$(epoch_at "${DEADLINE:-02:10}")
 [ "$deadline" -lt "$(date +%s)" ] && deadline=$((deadline + 86400))
 export DEADLINE_EPOCH=$deadline
 in_time() { [ "$(date +%s)" -lt "$DEADLINE_EPOCH" ] || { echo "$(date +%H:%M:%S) deadline reached"; exit 0; }; }

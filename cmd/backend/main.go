@@ -17,7 +17,9 @@ import (
 	"math/rand"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -43,6 +45,12 @@ var (
 	started    = time.Now()
 	slowFactor = 1.0
 	slowAfter  time.Duration
+
+	// BACKEND_LOG (set by scripts/live.sh only) prints what this backend is
+	// doing to its container log: "summary" one line a second with who sent
+	// the requests, "each" also one line per request from a named person.
+	logMode string
+	tally   = &stats{who: map[string]int{}}
 )
 
 func main() {
@@ -55,6 +63,8 @@ func main() {
 	if d, err := time.ParseDuration(os.Getenv("SLOW_AFTER")); err == nil {
 		slowAfter = d
 	}
+
+	logMode = os.Getenv("BACKEND_LOG")
 
 	cfg, err := config.Load("config.yaml")
 	if err != nil {
@@ -89,6 +99,10 @@ func main() {
 	if slowFactor != 1 {
 		log.Printf("%s will be %.1fx slower after %v", serverID, slowFactor, slowAfter)
 	}
+	if logMode != "" {
+		log.Printf("%s logging requests (%s)", serverID, logMode)
+		go logSummaries(cap(workers))
+	}
 	select {}
 }
 
@@ -118,7 +132,21 @@ func work(cacheKey string) (hit bool, queued, served time.Duration) {
 	return hit, queued, time.Since(got)
 }
 
-func handle(proto, srcIP, region, key, reqID string) string {
+// whoOf finds the optional "who=<name>" field the live demo appends to a
+// request (after the four the generator sends), so the logs can show whose
+// request it is. Everything else ignores it.
+func whoOf(fields []string) string {
+	for _, f := range fields {
+		if v, ok := strings.CutPrefix(f, "who="); ok {
+			if name, err := url.QueryUnescape(v); err == nil {
+				return name
+			}
+		}
+	}
+	return ""
+}
+
+func handle(proto, srcIP, region, key, reqID, who string) string {
 	cacheKey := srcIP
 	if byKey {
 		cacheKey = key
@@ -133,6 +161,13 @@ func handle(proto, srcIP, region, key, reqID string) string {
 	fmt.Fprintf(csvFile, "%d,%s,%s,%s,%s,%s,%s,%d,%d\n", ts, proto, srcIP, region, key, reqID, result,
 		queued.Microseconds(), served.Microseconds())
 	csvMu.Unlock()
+	if logMode != "" {
+		tally.add(who, region, hit, queued, served)
+		if logMode == "each" && who != "" {
+			log.Printf("%s: %s (%s) key %s, %s, waited %.1f ms, worked %.1f ms", serverID, who, srcIP, key, result,
+				float64(queued.Microseconds())/1000, float64(served.Microseconds())/1000)
+		}
+	}
 	return fmt.Sprintf("RESP %s %s %s %s %s\n", reqID, key, serverID, srcIP, result)
 }
 
@@ -170,7 +205,7 @@ func handleTCP(conn net.Conn) {
 		if host, _, err := net.SplitHostPort(srcIP); err == nil {
 			srcIP = host
 		}
-		fmt.Fprint(conn, handle("tcp", srcIP, parts[3], parts[2], parts[1]))
+		fmt.Fprint(conn, handle("tcp", srcIP, parts[3], parts[2], parts[1], whoOf(parts[4:])))
 	}
 }
 
@@ -200,7 +235,7 @@ func handleUDP(pc net.PacketConn, clientAddr net.Addr, data []byte) {
 	}
 	parts := strings.Split(strings.TrimSpace(string(payload)), " ")
 	if len(parts) >= 4 && parts[0] == "REQ" {
-		resp := handle("udp", src.Addr().String(), parts[3], parts[2], parts[1])
+		resp := handle("udp", src.Addr().String(), parts[3], parts[2], parts[1], whoOf(parts[4:]))
 		pc.WriteTo([]byte(resp), clientAddr) // back to the load balancer, which relays it
 	}
 }
@@ -213,7 +248,8 @@ func serveHTTP(addr string) {
 		if host, _, err := net.SplitHostPort(srcIP); err == nil {
 			srcIP = host
 		}
-		fmt.Fprint(w, handle("http", srcIP, r.URL.Query().Get("region"), key, r.URL.Query().Get("req")))
+		q := r.URL.Query()
+		fmt.Fprint(w, handle("http", srcIP, q.Get("region"), key, q.Get("req"), q.Get("who")))
 	})
 
 	ln, err := net.Listen("tcp", addr)
@@ -222,6 +258,75 @@ func serveHTTP(addr string) {
 	}
 	log.Printf("Listening HTTP on %s", addr)
 	http.Serve(&proxyline.Listener{Listener: ln}, mux)
+}
+
+// stats counts one second of requests for the log summary.
+type stats struct {
+	mu             sync.Mutex
+	n, hits        int
+	queued, served time.Duration
+	who            map[string]int // person, or the region for unnamed traffic
+}
+
+func (s *stats) add(who, region string, hit bool, queued, served time.Duration) {
+	if who == "" {
+		who = region
+		if who == "" {
+			who = "unnamed"
+		}
+	}
+	s.mu.Lock()
+	s.n++
+	if hit {
+		s.hits++
+	}
+	s.queued += queued
+	s.served += served
+	s.who[who]++
+	s.mu.Unlock()
+}
+
+// logSummaries prints one line a second while there is traffic, e.g.
+//
+//	backend-2: 412 req/s, 97% cache hits, avg wait 0.3 ms, avg work 1.2 ms, 2/2 workers busy | Priya 100, crowd 312
+func logSummaries(nworkers int) {
+	idle := 0
+	for range time.Tick(time.Second) {
+		s := tally
+		s.mu.Lock()
+		n, hits, queued, served, who := s.n, s.hits, s.queued, s.served, s.who
+		s.n, s.hits, s.queued, s.served, s.who = 0, 0, 0, 0, map[string]int{}
+		s.mu.Unlock()
+		if n == 0 {
+			if idle++; idle%10 == 0 {
+				log.Printf("%s: idle", serverID)
+			}
+			continue
+		}
+		idle = 0
+		names := make([]string, 0, len(who))
+		for k := range who {
+			names = append(names, k)
+		}
+		sort.Slice(names, func(i, j int) bool {
+			return who[names[i]] > who[names[j]] || who[names[i]] == who[names[j]] && names[i] < names[j]
+		})
+		var parts []string
+		for i, k := range names {
+			if i == 8 {
+				parts = append(parts, fmt.Sprintf("+%d more", len(names)-8))
+				break
+			}
+			parts = append(parts, fmt.Sprintf("%s %d", k, who[k]))
+		}
+		busy := ""
+		if nworkers > 0 {
+			busy = fmt.Sprintf(", %d/%d workers busy", len(workers), nworkers)
+		}
+		log.Printf("%s: %d req/s, %d%% cache hits, avg wait %.1f ms, avg work %.1f ms%s | %s", serverID, n, 100*hits/n,
+			float64(queued.Microseconds())/1000/float64(n), float64(served.Microseconds())/1000/float64(n), busy,
+			strings.Join(parts, ", "))
+	}
 }
 
 // lru is a fixed-size set of keys, oldest evicted first.
