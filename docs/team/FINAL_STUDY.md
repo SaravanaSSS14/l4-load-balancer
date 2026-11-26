@@ -1,22 +1,14 @@
-# Final Study — everything in one file
+# Study Guide — everything in one file
 
-CS G525 · Team 9 · L4 Load Balancer (Track C, project C5) · Final review **Thu 26 Nov, 15:00** (15 min talk + 5 min Q&A, individual viva)
+CS G525 · Team 9 · L4 Load Balancer (Track C, project C5) · Final review held **Thu 26 Nov 2026, 15:00** (15 min talk + 5 min Q&A, individual viva). Kept as the one-file guide for vivas and interviews.
 
 **Start with the picture:** [`Project_Flowchart.pdf`](Project_Flowchart.pdf) — the whole project on one page, one line per concept.
 
 ![The whole project on one page](Project_Flowchart.png)
 
-Read this top to bottom once, then use the numbered sections to revise. Every number here is from our own runs. The deck is `presentation/Final_L4_LoadBalancer_Team9.pptx` (PDF next to it); every slide's speaker notes are the narration.
+Read this top to bottom once, then use the numbered sections to revise. Every number here is from our own runs. The deck as presented is `presentation/Final_L4_LoadBalancer_Team9.pptx` (14 slides; PDF and Keynote next to it); the extended deck (27 slides) holds every result chart, our policies in detail and the backups.
 
-**Three-hour plan (12:00–15:00)**
-
-| Time | Do |
-|---|---|
-| 0:00–0:40 | §1–5: the story, the system, the policies, how we tested. Say §1 out loud. |
-| 0:40–1:20 | §6–9: results and numbers. Cover the right column of §6 and recall it. |
-| 1:20–2:00 | §12: answer the viva questions out loud, then check. Swap questions with each other. |
-| 2:00–2:40 | Full run-through of the deck, alternating every two slides (§13). Time it: 13–14 min. |
-| 2:40–3:00 | Demo check on the laptop (§14), water, slot. |
+**Revising in about an hour:** §1–5 the story, the system, the policies and the method (say §1 out loud); §6–9 the numbers (cover the right column of §6 and recall it); §12 the questions, out loud.
 
 ---
 
@@ -26,7 +18,7 @@ Read this top to bottom once, then use the numbered sections to revise. Every nu
 
 > Balancing perfectly sounds best, but when servers keep per‑client state, sending the same client to the same server matters more: sticky policies had 4–7× lower tail latency and about 3× the capacity of round robin. The cost shows up elsewhere: when a server dies, mod‑N hashing reshuffles ~77 % of clients and consistent hashing ~18 %, exactly as theory predicts. When a server just gets slow, round robin keeps feeding it and loses 20 % of requests. The published fix, bounded loads, misfires with short connections, so we built three variants of our own, each fixing a problem we measured.
 
-## 2. The story as a flow (this is also the deck's order)
+## 2. The story as a flow
 
 ```
  QUESTION      which policy wins on balance, tail latency and disruption — and can we beat bounded loads?
@@ -35,7 +27,7 @@ Read this top to bottom once, then use the numbered sections to revise. Every nu
      |         11 policies in 3 families: ignore the client / hash the client / hash + remember (ours)
      |
  METHOD        sweep -> setting -> trial -> run (45 s, ~51,000 requests); open loop; paired tests
-     |         + live demo
+     |         + live demo (scripts/demo.sh)
  RESULTS   R1  balance vs affinity: warm caches win, 4-7x lower p99
      |     R2  churn: 77 % vs 18 % moved (theory 79 / 19); dead backend noticed in ~230 ms
      |     R3  gray failure: round robin loses 20 %; hashing doesn't react; load-aware routes around
@@ -150,7 +142,7 @@ On top: gray failure (backend‑3 4× slower from 15 s, still healthy), load swe
 - **Remap theory.** Consistent hashing moves ≈ 1/N of clients, mod‑N ≈ (N−1)/N (Karger 1997). We re‑implemented our own hash in Python and applied it to the 80 real client addresses for each backend the churn script stopped: predicted 79.2 % / 19.2 %, measured 77 % / 17–18 %.
 - **Why consistent hashing's savings are capped:** after a failure 80 clients share 4 backends; the busiest holds 24–28 clients, more than its 24‑entry cache, under *both* hashing policies.
 
-## 9. The summary table and four take‑aways (slide 13)
+## 9. The summary table and four take‑aways (main deck, Summary slide)
 
 Columns: p99 normal · cache hits · Jain · p99 under churn · moved on failure · moved on return · p99 with a slow backend · capacity · lost per crash. Green = best in the column, red = worst. **No policy wins every column.** Client‑blind policies win only balance; hashing wins tail latency and capacity; consistent and Maglev move the fewest on failure; our sticky family moves almost none back and the latency‑aware one handles a slow server best.
 
@@ -200,29 +192,26 @@ Policy · backend · pool · **affinity** (same client → same backend) · **ba
 23. **Why only 80 clients?** What matters is the ratio of clients to cache slots and backends, not the absolute number. Each backend remembers 24 clients. With 5 backends, hashing gives each about 16 clients (they fit), while round robin shows every backend all 80 (they don't). That is the regime where both balance and affinity matter. With 24 clients or fewer, every backend could cache everyone and affinity would stop mattering; with more than about 120 (5 × 24), even hashing would overflow the caches and every policy would miss. 80 = 4 regions × 20 alias IPs, which also gives the remap fraction a resolution of 1.25 %. It is one line in the config, so it can be changed; we did not sweep it, but the 10‑backend runs (8 clients per backend) and the heavy‑hitter run (one client = 30 %) shift the same ratios, and the conclusions held.
 24. **Are your policies new?** They are variants we designed and built ourselves, but from known ingredients: bounded loads (Mirrokni et al.), load smoothing with a moving average (as in Finagle's EWMA balancer), a per‑client placement table (like the session‑affinity tables in production load balancers) and the power of two choices. The combination (the bounded‑load cap checked against a smoothed load, plus placement memory, and later a spill budget) is ours as far as we found, and it was motivated by our own measurement of bounded loads misfiring. We call them our variants, not new algorithms, because we did not do an exhaustive literature search.
 
-## 13. Presenting — alternate, everyone knows everything
+## 13. The decks as presented (26 Nov)
 
-Change speaker every two slides (default — confirm at the run‑through): **A** 1–2 · **B** 3–4 · **C** 5–6 (demo) · **A** 7–8 · **B** 9–10 · **C** 11–12 · **A** 13–14 · **B** 15–17. Each slide's notes end with a hand‑off ("Next: …") — the next speaker starts from that sentence. If someone blanks, the next person continues from the hand‑off. Timing ≈ 14:15 (demo ≈ 2:15; the 3‑policy variant saves ~30 s). The extended deck (20 slides: our four policies in detail, every check, all backup charts) only if asked.
+**Main deck, 14 slides** (`presentation/Final_L4_LoadBalancer_Team9.pptx`; speakers alternated, everyone knew every slide):
 
 | # | Slide | One line |
 |---|---|---|
-| 2 | Problem | One decision sets balance, tail latency and disruption; which wins, and can we beat bounded loads? |
-| 3 | What we built | 8 containers, 3 internal networks; 2 workers + 24‑client cache make the policy matter |
-| 4 | Eleven policies | Ignore the client, hash the client, hash and remember (ours) |
-| 5 | How we tested | Sweep → setting → trial → run; open loop; paired tests |
-| 6 | Demo | Four policies, same traffic, a backend killed every 5 s: the LB notices each kill by itself; mod‑N moves ~78 %, consistent ~17 %, ours moves 0 % back |
-| 7 | R1 | Warm caches beat perfect balance, 4–7× |
-| 8 | R2 | 77 % vs 18 % moved; ~230 ms to notice; then 2 failures in 7.8 M |
-| 9 | R3 | RR loses 20 %; hashing doesn't react; latency‑aware sticky best |
-| 10 | R4 | 3,600 vs 1,200 req/s; spilling breaks early (loop) |
-| 11 | R5 | Autoscaled: round robin needs 6.7 backends, hashing ~3 |
-| 12 | Ours | Flowchart; ablation; two variants |
-| 13 | Why | Model explains RR/hash; LL beats it 5.5×; remap predicted |
-| 14 | Summary | No policy wins every column; four take‑aways |
-| 15 | Requirements | Every C5 requirement and where it is in the talk |
-| 16 | Limits | Honest limits; reproduced vs new |
+| 2 | Problem and Question | One decision sets balance, tail latency and disruption; which wins, and can we beat bounded loads? |
+| 3 | What We Built | 8 containers, 3 internal networks; 2 workers + 24‑client cache make the policy matter |
+| 4 | Eleven Policies | Ignore the client, hash the client, hash and remember (ours) |
+| 5–7 | Policies in Motion | Animations: the same traffic and the same crash through each family (videos in `presentation/animations/`) |
+| 8 | How We Tested | Sweep → setting → trial → run; open loop; paired tests |
+| 9 | Results — Four Findings | 4–7× lower p99 · 77 % vs 18 % moved, 230 ms to notice · round robin loses 20 % · 3,600 vs 1,200 req/s |
+| 10 | Our Policies | Smooth the load + remember the client; ablation: only both together work |
+| 11 | Summary | 11 policies × 9 columns; no policy wins every column; four take‑aways |
+| 12 | Requirements — Met | Every C5 requirement and where it is in the talk |
+| 13 | Limitations and Next Steps | Honest limits; reproduced vs new |
 
-## 14. Demo (on Saravana's laptop)
+**Extended deck, 27 slides** (for questions): our four policies one card each (2–5) · What We Checked (6) · More Results in Numbers (7) · the five result charts with statistics, autoscaling and Why (8–13) · inside the LB, the service model, churn, gray failure, sticky in detail, more policies, skew, cost over time, ε and geography, pool size (14–23) · the three extensions after the freeze (24–26) · the live demo (27).
+
+## 14. Demo
 
 ```sh
 cd l4-load-balancer
@@ -236,33 +225,35 @@ What it shows, live: for each policy, "test kills backend-2" and, about a quarte
 backend-2 is down (4 healthy)". Then one table. Dry run (26 Nov, 10:45): round robin p99 93 ms with 37 % cache hits;
 mod-N moves 78 % of clients on a failure (58 % needlessly); consistent hashing 17 % (0 % needlessly); sticky (ours)
 moves 0 % back when the backend returns (consistent: 21 %). Shorter variant: `POLICIES="hash consistent sticky"
-scripts/demo.sh` (~80 s). If it fails: say so, point at the screenshot on slide 6 (a real run of this script) and
+scripts/demo.sh` (~80 s). If it fails: say so, point at the Live Demo slide of the extended deck (a real run of this script) and
 move on. Usual causes: a stale stack (`docker compose down`), images not built (`docker compose build`, once,
 before the talk).
+
+There is also a classroom version, `scripts/live.sh`: a web page where people send traffic from their phones and switch the policy live (see the README).
 
 ## 15. Code tour (if asked to show code)
 
 | What | Where |
 |---|---|
-| Policy factory (all 11 names) | `internal/balancer/policies.go:17` `New` |
-| Hash function | `policies.go:62` `hash64` |
-| Mod‑N / consistent ring / Maglev table | `policies.go:95` / `:289–310` / `:137` |
-| Bounded loads | `policies.go:334` |
-| **Our sticky policy** | `policies.go:440` `Sticky.Pick`, `:182` `spill`, `:432` `limit` |
-| Smoothed load (EWMA every 10 ms) | `internal/balancer/pool.go:137` `Sample` |
-| Pool: mark up/down, pick among healthy | `pool.go:107` `SetUp`, `:125` `Pick` |
-| Health checks / dial + retry / connection splice | `cmd/lb/main.go:96` / `:127` / `:144` |
-| Tests (incl. "a down backend is never picked", for all 14 names) | `internal/balancer/policies_test.go` |
+| Policy factory (all names) | `internal/balancer/policies.go:17` `New` |
+| Hash function | `policies.go:63` `hash64` |
+| Mod‑N / consistent ring / Maglev table | `policies.go:96` / `:290–311` / `:138` |
+| Bounded loads | `policies.go:335` |
+| **Our sticky policy** | `policies.go:491` `Sticky.Pick`, `:183` `spill`, `:436` `limit`, `:465` `pickDamped` |
+| Smoothed load (EWMA every 10 ms) | `internal/balancer/pool.go:152` `Sample` |
+| Pool: mark up/down, pick among healthy | `pool.go:122` `SetUp`, `:140` `Pick` |
+| Health checks / pick + dial with one retry / TCP and UDP forwarding | `cmd/lb/main.go:118` / `:156` / `:173`, `:232` |
+| Tests (incl. "a down backend is never picked", for every policy name) | `internal/balancer/policies_test.go`, `pool_test.go` |
 
 ## 16. Where everything is
 
-- Decks: `presentation/` (main, 17 slides; Extended, 20 slides for questions) · Report (SIGCOMM'27 format, 8 pages): `report/paper.pdf` · All numbers: `figures/*.csv`
-- Deeper reading: `docs/team/03_Learning_Guide.pdf` (concepts, flowcharts §0.5–0.6), `06_Results_Log.pdf` (every run block), `07_Final_Review_Brief.pdf` (viva Q1–45), `09_Study_Pack.pdf`, `10_Requirements_Check.pdf` (requirement → evidence)
+- Decks: `presentation/` (main, 14 slides; Extended, 27 slides; PDF and Keynote versions; the policy animations in `animations/`) · Report (SIGCOMM'27 format, 8 pages): `report/paper.pdf` · All numbers: `figures/*.csv`
+- Deeper reading: `docs/team/03_Learning_Guide.pdf` (concepts, flowcharts §0.5–0.6), `06_Results_Log.pdf` (every run block), `07_Final_Review_Brief.pdf` (viva Q1–51), `09_Study_Pack.pdf`, `10_Requirements_Check.pdf` (requirement → evidence)
 - Raw data: GitHub release `data-2026-11-25` (results archive)
 
 ## 17. Extensions after the freeze (know them, present only if asked)
 
-Kept apart from the frozen numbers; backup slides at the end of the deck. Why each: Learning Guide §10 (each follows from one of our results, is a small additive change, ran overnight).
+Kept apart from the frozen numbers; slides 24–26 of the extended deck. Why each: Learning Guide §10 (each follows from one of our results, is a small additive change, ran overnight).
 
 - **Slow servers at 2× and 8×.** Result 3 holds at every severity: round robin loses 20 %; consistent hashing never sheds and hits **816 ms at 8×**; sticky stays at **19 ms**, latency‑aware 16 ms.
 - **ML: a learned gray‑failure detector.** From LB‑visible signals (connection times, traffic share, relative to other backends), trained on our labelled fault injections: **55/55 runs** caught on an unseen policy within ~1 s vs **38/55** for a fixed 2× threshold; catches 8×, only 2–3/6 at 2× (needs data of that severity). Why not an LLM or learned routing: too slow / too much training.

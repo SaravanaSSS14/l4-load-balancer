@@ -1,9 +1,11 @@
 # L4 Load Balancer: routing policies under skew and churn
 
-CS G525 Advanced Computer Networks, BITS Pilani, Sem I 2026–27 · Team 9 · Track C (systems)
+CS G525 Advanced Computer Networks, BITS Pilani, Sem I 2026–27 · Team 9 · Track C (systems) ·
+presented at the final review on 26 Nov 2026
 
-**For the review (26 Nov):** start with [`docs/team/MORNING_NOTE.md`](docs/team/MORNING_NOTE.md), then
-[`docs/team/FINAL_STUDY.md`](docs/team/FINAL_STUDY.md) and the one-page [flowchart](docs/team/Project_Flowchart.pdf).
+**Read first:** the [report](report/paper.pdf) (8 pages, SIGCOMM'27 format), the
+[deck](presentation/Final_L4_LoadBalancer_Team9.pdf), and the one-file
+[study guide](docs/team/FINAL_STUDY.md) with its one-page [flowchart](docs/team/Project_Flowchart.pdf).
 
 A layer‑4 load balancer written from scratch in Go, and a test bed to measure it. We compare eleven
 ways of picking a backend, in three families:
@@ -21,10 +23,49 @@ ways of picking a backend, in three families:
 | `sticky` | **ours**: bounded loads checked against a smoothed load signal, with a memory of where each client went |
 | `sticky2c` | **ours**: sticky, spilling to the less loaded of two candidates |
 | `stickylat` | **ours**: sticky 2‑choice with each backend's load weighted by its relative latency |
+| `stickydamp` | **ours, after the freeze**: sticky with a spill budget (at most one client pushed away per backend per 100 ms) |
 
-under Zipf‑skewed traffic, backend churn and a gray failure (a backend that slows down but stays healthy), and report tail latency (p50/p95/p99), load fairness
+We run them under Zipf‑skewed traffic, backend churn and a gray failure (a backend that slows down but stays healthy), and report tail latency (p50/p95/p99), load fairness
 (Jain's index), cache hit rate, failed requests per churn event and the fraction of clients remapped
 per event. No off‑the‑shelf load balancer (HAProxy, Nginx, IPVS) is used anywhere.
+
+## Main results
+
+771 runs and 47.6 M measured requests on one laptop; the main sweep is 11 policies × 3 skews × 3 churn
+levels × 5 trials (495 runs of 45 s). Every policy saw the same traffic and the same failures (paired
+seeds), so differences are tested with paired Wilcoxon tests; the median 95 % confidence interval of a
+p99 is ±6.4 % of its mean. α = 1.0, 5 backends, 1,200 req/s, means over trials:
+
+| Policy | p99 | Cache hits | Jain | Moved on failure / return | p99, slow backend | Capacity (req/s) |
+|---|---|---|---|---|---|---|
+| Round robin | 50 ms | 38 % | 1.000 | — | 20 % of requests lost | 1,200 |
+| Least‑loaded | 40 ms | 37 % | 0.997 | — | 82 ms | 1,200 |
+| Mod‑N hash | 8 ms | 100 % | 0.977 | 77 % / 78 % | 22 ms | 3,600 |
+| Consistent hashing | 8 ms | 100 % | 0.921 | 18 % / 20 % | 20 ms | 3,600 |
+| Maglev | 8 ms | 100 % | 0.976 | 18 % / 19 % | 17 ms | 3,600 |
+| Bounded loads | 31 ms | 73 % | 0.988 | 47 % / 51 % | 43 ms | 3,600 |
+| Sticky (ours) | 8 ms | 100 % | 0.921 | 22 % / 0 % | 16 ms | 2,400 |
+| Sticky latency‑aware (ours) | 9 ms | 100 % | 0.885 | 24 % / 8 % | **13 ms** | 1,800 |
+
+All eleven policies, with p99 under churn and failures per crash, are on the Summary slide of the deck
+and in `figures/`.
+
+- Keeping clients on the same backend beats perfect balance: 4–7× lower p99 and about 3× the capacity
+  of round robin, because backends keep per-client state warm.
+- One failure in five moves ~77 % of clients under mod‑N hashing and ~18 % under consistent hashing or
+  Maglev, as predicted from our own hash function; the LB notices a dead backend in ~230 ms and
+  afterwards sends it nothing (2 failures in 7.8 M requests).
+- A backend that slows down but stays healthy makes round robin lose 20 % of all requests; load‑aware
+  policies route around it, and our latency‑aware sticky policy best of all.
+- With a target‑tracking autoscaler and the same traffic, round robin settled on 6.7 backends and the
+  hash policies on about 3: keeping clients warm also halves the servers needed.
+- Our sticky policy moves almost no clients back when a failed backend returns (consistent hashing ~20 %),
+  but every policy that moves warm clients under load breaks earlier: a moved client is a cache miss,
+  which makes the next backend busier.
+- No policy wins every column. Raw data for every run: release
+  [`data-2026-11-25`](https://github.com/SaravanaSSS14/l4-load-balancer/releases/tag/data-2026-11-25)
+  (`results_raw_final.tar.zst`, 1.3 GB); `scripts/analyze_all.sh` regenerates every table, figure and
+  number in the report from it (about 4 minutes).
 
 ## How it fits together
 
@@ -69,7 +110,7 @@ told and has to notice through its health checks. Everything the run produced en
 `<run_dir>`: the config, `gen.csv` (one row per request), `backend-N.csv`, `lb_events.csv`,
 `churn.csv`, the console output and the LB log.
 
-For the two-minute live comparison used in the review (four policies, a backend killed every 5 s):
+For the two-minute live comparison (four policies, the same traffic, a backend killed every 5 s):
 
 ```sh
 scripts/demo.sh
@@ -124,6 +165,7 @@ can be stopped and resumed.
 ```
 cmd/
   lb/           the load balancer
+  live/         classroom demo: web page to send traffic and switch the policy live
   backend/      pool backend (workers + session cache)
   switch/       region switch: delay, jitter, loss, PROXY line
   trafficgen/   load generator
@@ -139,27 +181,13 @@ analysis/       per-run analysis, sweep plots, statistics, queueing model, churn
                 detection and dead-backend checks, load sweep, autoscaling, report numbers
 figures/        generated tables (CSV) and figures
 docs/design/    original harness design notes and diagrams (Review I)
-docs/team/      team PDFs (learning guide, results log, presenter guide, study pack, requirements
-                check, …) and FINAL_STUDY.md, the one-file study guide for the review
+docs/team/      team PDFs (learning guide, results log, review brief with viva questions, study pack,
+                requirements check, last-minute summary) and FINAL_STUDY.md, the one-file study guide
 report/         final report (SIGCOMM'27 LaTeX template; build with tectonic or latexmk)
-presentation/   final review deck (17 slides) and an extended deck for questions (20 slides)
+presentation/   final deck as presented (14 slides), extended deck (27 slides), PDF and Keynote
+                versions, and the policy animations (animations/, with the script that renders them)
 results/        run output (not committed)
 ```
-
-## Main results (α = 1.0, means over trials)
-
-- Keeping clients on the same backend beats perfect balance: 4–7× lower p99 and about 3× the capacity
-  of round robin, because backends keep per-client state warm.
-- One failure in five moves ~77 % of clients under mod‑N hashing and ~18 % under consistent hashing or
-  Maglev, as predicted from our own hash function; the LB notices a dead backend in ~230 ms and
-  afterwards sends it nothing (2 failures in 7.8 M requests).
-- A backend that slows down but stays healthy makes round robin lose 20 % of all requests; load‑aware
-  policies route around it, and our latency‑aware sticky policy best of all.
-- With a target‑tracking autoscaler and the same traffic, round robin settled on 6.7 backends and the
-  hash policies on about 3: keeping clients warm also halves the servers needed.
-- Our sticky policy moves almost no clients back when a failed backend returns (consistent hashing ~20 %),
-  but every policy that moves warm clients under load breaks earlier: a moved client is a cache miss,
-  which makes the next backend busier.
 
 ## Team
 
