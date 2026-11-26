@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>L4 load balancer · live screen</title>
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --line:#2a2f3a; --text:#e8eaf0; --dim:#9aa1b2; --accent:#4f8cff; --crowd:#7d8597; --good:#3ecf8e; --bad:#ff6b6b; --warn:#f5b942; }
+  * { box-sizing:border-box; }
+  html, body { height:100%; }
+  body { margin:0; font:18px/1.35 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  .wrap { display:grid; grid-template-columns:340px 1fr; gap:18px; padding:18px; height:100%; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px 18px; }
+  h2 { font-size:14px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); margin:0 0 10px; font-weight:600; }
+  .left { display:flex; flex-direction:column; gap:18px; }
+  .qr { text-align:center; }
+  .qr img { width:100%; max-width:300px; background:#fff; border-radius:12px; padding:10px; }
+  .qr .url { font-size:15px; word-break:break-all; color:var(--dim); margin-top:8px; }
+  .qr .big { font-size:24px; font-weight:700; margin-bottom:10px; }
+  .right { display:grid; grid-template-rows:auto auto 1fr; gap:18px; min-height:0; }
+  .tiles { display:grid; grid-template-columns:1.6fr repeat(4,1fr); gap:18px; }
+  .tile .v { font-size:38px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.1; }
+  .tile .s { font-size:15px; color:var(--dim); margin-top:4px; min-height:20px; }
+  .policy .v { color:#cfe0ff; }
+  .mid { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+  .backend { display:grid; grid-template-columns:96px 1fr 90px 76px; align-items:center; gap:12px; margin:9px 0; font-variant-numeric:tabular-nums; }
+  .backend .bar { height:22px; background:#0b0d11; border-radius:6px; overflow:hidden; }
+  .backend .bar i { display:block; height:100%; background:var(--accent); transition:width .5s; }
+  .backend.down .bar i { background:var(--bad); }
+  .backend .id { font-weight:600; }
+  .backend.down .id { color:var(--bad); }
+  .backend .n, .backend .h { text-align:right; color:var(--dim); font-size:16px; }
+  #backends.admin .backend { grid-template-columns:96px 1fr 80px 56px 78px; }
+  .backend .rm, .chip { font:inherit; font-size:14px; border:0; border-radius:8px; padding:4px 8px; background:#3a2228; color:#ffc2cc; cursor:pointer; }
+  .chip { display:inline-block; margin:4px 6px 0 0; background:#1f2b22; color:#bfeccf; }
+  span.chip { cursor:default; background:#23262e; color:var(--dim); }
+  #offList { margin-top:10px; font-size:15px; color:var(--dim); }
+  th { white-space:nowrap; font-size:13px; font-weight:600; color:var(--dim); text-transform:uppercase; letter-spacing:.06em; text-align:left; padding:0 4px 6px; border-bottom:1px solid var(--line); }
+  th.r { text-align:right; }
+  .chart svg { width:100%; height:150px; display:block; }
+  .chart .lbl { font-size:15px; color:var(--dim); display:flex; justify-content:space-between; }
+  .bottom { display:grid; grid-template-columns:1.3fr 1fr; gap:18px; min-height:0; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  td { padding:6px 4px; border-bottom:1px solid var(--line); }
+  td.r { text-align:right; }
+  td.rank { color:var(--dim); width:36px; }
+  tr.busy td.nm b::after { content:" ●"; color:var(--good); }
+  td.nm .dev { display:block; font-size:14px; color:var(--dim); line-height:1.2; }
+  .kinds { float:right; text-transform:none; letter-spacing:0; font-weight:400; }
+  .events div { padding:5px 0; border-bottom:1px solid var(--line); font-size:16px; }
+  .events span { color:var(--dim); float:right; }
+  .admin { font-size:15px; }
+  .admin button { font:inherit; background:#24304a; color:#cfe0ff; border:0; border-radius:8px; padding:6px 10px; margin:3px 2px; cursor:pointer; }
+  .admin button.on { background:var(--accent); color:#fff; }
+  .admin button:disabled { opacity:.4; cursor:default; }
+  .admin #drive { display:block; width:100%; margin:12px 0 0; padding:12px; font-weight:700; font-size:17px; background:#4a2430; color:#ffd5dc; }
+  .admin #drive.on { background:var(--bad); color:#fff; }
+  .tile.driving { border-color:var(--bad); box-shadow:0 0 0 2px var(--bad) inset; }
+  .dim { color:var(--dim); }
+  .empty { color:var(--dim); padding:10px 0; }
+  .hidden { display:none; }
+  .chart .ch + .ch { margin-top:8px; }
+
+  /* Split screen (half of a 1080p/1440p screen or of a laptop): one column of
+     rows, so the page uses the height instead of the width. The left/right
+     columns dissolve (display: contents) and every card gets a grid area. */
+  @media (max-width: 1250px) {
+    body { font-size:16px; }
+    .wrap { grid-template-columns:170px 1fr 1fr; gap:12px; padding:12px;
+      grid-template-rows:auto auto auto minmax(0,1fr) auto;
+      grid-template-areas:"qr tiles tiles" "be be be" "ch ch ch" "lb lb ev" "ad ad ad"; }
+    .left, .right, .mid, .bottom { display:contents; }
+    .card { padding:10px 14px; border-radius:12px; }
+    h2 { font-size:12px; margin-bottom:6px; }
+    .qr { grid-area:qr; display:flex; flex-direction:column; justify-content:center; }
+    .qr .big { font-size:15px; margin-bottom:6px; }
+    .qr img { max-width:140px; margin:0 auto; padding:6px; border-radius:8px; }
+    .qr .url { display:none; }
+    .how { display:none; }
+    .tiles { grid-area:tiles; grid-template-columns:repeat(4,1fr); gap:12px; }
+    .tile.policy { grid-column:1 / -1; display:flex; align-items:baseline; gap:14px; }
+    .tile.policy h2 { margin:0; }
+    .tile .v { font-size:30px; }
+    .tile .s { font-size:13px; }
+    .be { grid-area:be; }
+    .backend { margin:5px 0; grid-template-columns:96px 1fr 80px 56px; }
+    #backends.admin .backend { grid-template-columns:96px 1fr 80px 56px 78px; }
+    .backend .bar { height:16px; }
+    #offList { margin-top:6px; }
+    .chart { grid-area:ch; display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+    .chart .ch + .ch { margin-top:0; }
+    .chart svg { height:95px; }
+    .chart .lbl { font-size:12px; }
+    .lb { grid-area:lb; min-height:0; }
+    .events { grid-area:ev; min-height:0; }
+    .events div { font-size:14px; padding:4px 0; }
+    td { padding:4px; }
+    #admin:not(.hidden) { grid-area:ad; display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; }
+    #admin h2 { margin:0; }
+    .admin #drive { display:inline-block; width:auto; margin:0; padding:8px 14px; font-size:15px; }
+    #driveMsg { display:none; }
+    #crowdMsg { margin:0 !important; }
+    .backend .rm { padding:1px 8px; font-size:13px; }
+    td.nm .dev { display:inline; margin-left:8px; font-size:13px; }
+    td.nm { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:0; width:100%; }
+  }
+  @media (max-width: 1250px) and (max-height: 960px) {
+    .qr img { max-width:120px; }
+    .chart svg { height:60px; }
+    .backend { margin:3px 0; }
+    .tile .v { font-size:26px; }
+  }
+  @media (max-width: 1250px) and (max-height: 860px) {
+    .backend { margin:1px 0; }
+    .backend .bar { height:12px; }
+    .chart svg { height:48px; }
+    .tile .s { display:none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="left">
+    <div class="card qr">
+      <div class="big">Scan to send traffic</div>
+      <img src="/qr.png" alt="QR code">
+      <div class="url" id="url"></div>
+    </div>
+    <div class="card how">
+      <h2>How it works</h2>
+      <div class="dim" style="font-size:16px">
+        Each tap sends <b id="amp">100</b> TCP requests from your own client address, through the switch and the load balancer, to one of the backends.
+        Each backend keeps a small cache of recent clients: a cached client takes ~1 ms, anyone else ~8 ms.
+        A simulated crowd of 80 clients adds <b id="crowd">–</b> req/s underneath.
+      </div>
+    </div>
+    <div class="card admin hidden" id="admin">
+      <h2>Presenter: crowd req/s</h2>
+      <div id="crowdBtns"></div>
+      <div class="dim" id="crowdMsg" style="margin-top:4px"></div>
+      <button id="drive">Max drive</button>
+      <div class="dim" id="driveMsg" style="margin-top:6px"></div>
+    </div>
+  </div>
+
+  <div class="right">
+    <div class="tiles">
+      <div class="card tile policy"><h2>Policy</h2><div class="v" id="policy">…</div><div class="s" id="policyBy"></div></div>
+      <div class="card tile" id="rpsTile"><h2 id="rpsTitle">Requests/s</h2><div class="v" id="rps">–</div><div class="s" id="rpsSub"></div></div>
+      <div class="card tile"><h2>p50</h2><div class="v" id="p50">–</div><div class="s">milliseconds</div></div>
+      <div class="card tile"><h2>p99</h2><div class="v" id="p99">–</div><div class="s">milliseconds</div></div>
+      <div class="card tile"><h2>Cache hits</h2><div class="v" id="hit">–</div><div class="s" id="fail"></div></div>
+    </div>
+
+    <div class="mid">
+      <div class="card be">
+        <h2>Backends · req/s · cache hits</h2>
+        <div id="backends"></div>
+        <div id="offList"></div>
+        <div class="dim admin" id="beMsg" style="margin-top:6px"></div>
+      </div>
+      <div class="card chart">
+        <div class="ch">
+          <div class="lbl"><h2>Requests/s, last 2 min</h2><span id="rpsMax"></span></div>
+          <svg id="rpsChart" viewBox="0 0 600 150" preserveAspectRatio="none"></svg>
+        </div>
+        <div class="ch">
+          <div class="lbl"><h2>p99 latency (log scale)</h2><span>1 · 10 · 100 · 1000 ms</span></div>
+          <svg id="p99Chart" viewBox="0 0 600 150" preserveAspectRatio="none"></svg>
+        </div>
+      </div>
+    </div>
+
+    <div class="bottom">
+      <div class="card lb" style="overflow:hidden">
+        <h2>Who is sending the most <span class="kinds" id="kinds"></span></h2>
+        <table id="users"></table>
+      </div>
+      <div class="card events" style="overflow:hidden">
+        <h2>What just happened</h2>
+        <div id="events"></div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const key = new URLSearchParams(location.search).get('admin');
+const NS = 'http://www.w3.org/2000/svg';
+const fmt = (x, d = 0) => x == null ? '–' : Number(x).toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d });
+
+function el(tag, text, cls) { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }
+
+function svg(tag, attrs) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; }
+
+// draw one line chart; y(v) maps a value to 0..1
+function chart(node, hist, value, y, color) {
+  const W = 600, H = 150, n = 120;
+  const parts = [];
+  for (const g of [0.25, 0.5, 0.75]) parts.push(svg('line', { x1: 0, x2: W, y1: H * g, y2: H * g, stroke: '#2a2f3a', 'stroke-width': 1 }));
+  const x0 = n - hist.length;
+  // policy changes: dashed line and the new policy's name
+  for (let i = 1; i < hist.length; i++) {
+    if (hist[i].policy !== hist[i - 1].policy) {
+      const x = (x0 + i) / (n - 1) * W;
+      parts.push(svg('line', { x1: x, x2: x, y1: 0, y2: H, stroke: '#f5b942', 'stroke-dasharray': '4 4', 'stroke-width': 1.5 }));
+      const t = svg('text', { x: Math.min(x + 4, W - 90), y: 16, fill: '#f5b942', 'font-size': 14 }); t.textContent = hist[i].policy;
+      parts.push(t);
+    }
+  }
+  const pts = hist.map((p, i) => `${((x0 + i) / (n - 1) * W).toFixed(1)},${(H - 4 - (H - 8) * Math.max(0, Math.min(1, y(value(p))))).toFixed(1)}`);
+  if (pts.length > 1) parts.push(svg('polyline', { points: pts.join(' '), fill: 'none', stroke: color, 'stroke-width': 2.5, 'vector-effect': 'non-scaling-stroke' }));
+  node.replaceChildren(...parts);
+}
+
+// Presenter controls are created once and only updated afterwards: a button
+// rebuilt every second loses any click that straddles the rebuild.
+let crowdBtns = null;
+const rows = {}, chips = {};
+let rowSig = '', chipSig = '';
+
+async function admin(path, data, msgId, okText) {
+  try {
+    const r = await fetch(path, { method: 'POST', body: new URLSearchParams({ key, ...data }) });
+    const t = await r.text();
+    $(msgId).textContent = r.ok ? okText : t.trim();
+    $(msgId).style.color = r.ok ? '' : 'var(--bad)';
+  } catch (e) { $(msgId).textContent = 'could not reach the server'; $(msgId).style.color = 'var(--bad)'; }
+  tick();
+}
+
+const setBackend = (id, out) => admin('/api/backend', { id, removed: out ? '1' : '0' }, 'beMsg', out ? `${id} removed` : `${id} added; it joins at its next health check`);
+
+function backendRow(id) {
+  if (!rows[id]) {
+    const row = el('div', null, 'backend'), bar = el('div', null, 'bar'), i = el('i');
+    bar.append(i);
+    row.append(el('span', id, 'id'), bar, el('span', '', 'n'), el('span', '', 'h'));
+    if (key) { const x = el('button', 'remove', 'rm'); x.onclick = () => setBackend(id, true); row.append(x); }
+    rows[id] = row;
+  }
+  return rows[id];
+}
+
+function chip(id) {
+  if (!chips[id]) {
+    chips[id] = key ? el('button', '+ ' + id, 'chip') : el('span', id, 'chip');
+    if (key) chips[id].onclick = () => setBackend(id, false);
+  }
+  return chips[id];
+}
+
+// fit renders up to n rows with render(k), then drops rows until the card
+// stops overflowing, so lists use exactly the height the layout gives them.
+function fit(node, n, render) {
+  const card = node.closest('.card');
+  let k = n;
+  render(k);
+  while (k > 1 && card.scrollHeight > card.clientHeight + 1) render(--k);
+}
+
+async function tick() {
+  let s;
+  try { s = await (await fetch('/api/stats')).json(); } catch (e) { return; }
+  $('url').textContent = s.join_url;
+  $('amp').textContent = s.amplify;
+  $('crowd').textContent = fmt(s.crowd_rps);
+  $('policy').textContent = s.policy || '…';
+  $('policyBy').textContent = s.policy_by ? `set by ${s.policy_by}` : (s.lb_ok ? 'starting policy' : 'waiting for the load balancer');
+  $('rps').textContent = fmt(s.rps);
+  $('rpsSub').textContent = s.driving ? `peak ${fmt(s.peak)} answered in 1 s` : `crowd ${fmt(s.crowd_now)} · class ${fmt(s.rps - s.crowd_now)}`;
+  $('rpsTitle').textContent = s.driving ? 'Requests/s · MAX DRIVE' : 'Requests/s';
+  $('rpsTile').classList.toggle('driving', !!s.driving);
+  $('p50').textContent = fmt(s.p50, 1);
+  $('p99').textContent = fmt(s.p99, s.p99 >= 100 ? 0 : 1);
+  $('p99').style.color = s.p99 >= 500 ? 'var(--bad)' : s.p99 >= 100 ? 'var(--warn)' : '';
+  $('hit').textContent = s.hit == null ? '–' : fmt(100 * s.hit) + '%';
+  $('fail').textContent = s.fail_pct ? `${fmt(s.fail_pct, 1)}% failed` : 'no failures';
+  $('fail').style.color = s.fail_pct >= 1 ? 'var(--bad)' : '';
+
+  const all = s.backends || [], inPool = all.filter(b => !b.removed), out = all.filter(b => b.removed);
+  const max = Math.max(1, ...inPool.map(b => b.rps));
+  $('backends').classList.toggle('admin', !!key);
+  for (const b of inPool) {
+    const row = backendRow(b.id), [, bar, n, h] = row.children;
+    row.className = 'backend' + (b.up ? '' : ' down');
+    bar.firstChild.style.width = (100 * b.rps / max) + '%';
+    n.textContent = b.up ? fmt(b.rps) + '/s' : 'DOWN';
+    h.textContent = b.up && b.rps ? fmt(100 * b.hit) + '%' : '';
+  }
+  const sig = inPool.map(b => b.id).join();
+  if (sig !== rowSig) { rowSig = sig; $('backends').replaceChildren(...inPool.map(b => backendRow(b.id))); }
+  const csig = out.map(b => b.id).join();
+  if (csig !== chipSig) {
+    chipSig = csig;
+    $('offList').replaceChildren(...(out.length ? [document.createTextNode(key ? 'Add a backend: ' : 'Not in the pool: '), ...out.map(b => chip(b.id))] : []));
+  }
+
+  const hist = s.history || [];
+  const rmax = Math.max(100, ...hist.map(p => p.rps)) * 1.1;
+  $('rpsMax').textContent = 'max ' + fmt(rmax);
+  chart($('rpsChart'), hist, p => p.rps, v => v / rmax, '#4f8cff');
+  chart($('p99Chart'), hist, p => p.p99, v => Math.log10(Math.max(1, v)) / Math.log10(3000), '#ff6b6b');
+
+  const users = s.users || [];
+  const userRows = show => {
+  const head = el('tr');
+  head.append(el('th', ''), el('th', 'name · device'), el('th', 'sent', 'r'), el('th', 'now', 'r'));
+  const urows = [head, ...users.slice(0, show).map((u, i) => {
+    const tr = el('tr', null, u.busy ? 'busy' : '');
+    const nm = el('td', null, 'nm');
+    nm.append(el('b', u.name));
+    if (u.device) nm.append(el('span', u.device, 'dev'));
+    tr.append(el('td', '#' + (i + 1), 'rank'), nm, el('td', fmt(u.sent), 'r'), el('td', u.rps ? fmt(u.rps) + '/s' : '', 'r dim'));
+    return tr;
+  })];
+  if (!users.length) { const tr = el('tr'); const td = el('td', 'Nobody yet. Scan the code!', 'empty'); td.colSpan = 4; tr.append(td); urows.push(tr); }
+  if (users.length > show) { const tr = el('tr'); tr.append(el('td', '', 'rank'), el('td', `+ ${users.length - show} more`, 'dim')); urows.push(tr); }
+  $('users').replaceChildren(...urows);
+  };
+  fit($('users'), users.length, userRows);
+  const kinds = {};
+  for (const u of users) if (u.kind) kinds[u.kind] = (kinds[u.kind] || 0) + 1;
+  $('kinds').textContent = Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} ${k}`).join(' · ');
+
+  const evs = s.events || [];
+  fit($('events'), evs.length, n => $('events').replaceChildren(...evs.slice(0, n).map(e => {
+    const d = el('div', e.text); d.append(el('span', e.ago < 60 ? `${Math.round(e.ago)}s ago` : `${Math.round(e.ago / 60)}m ago`)); return d;
+  })));
+
+  if (key) {
+    $('admin').classList.remove('hidden');
+    if (!crowdBtns) {
+      crowdBtns = [0, 300, 600, 1000, 1200].map(n => {
+        const b = el('button', fmt(n));
+        b.onclick = () => admin('/api/crowd', { rps: n }, 'crowdMsg', `crowd set to ${fmt(n)} req/s`);
+        b.dataset.n = n;
+        return b;
+      });
+      $('crowdBtns').replaceChildren(...crowdBtns);
+    }
+    for (const b of crowdBtns) { b.className = +b.dataset.n === s.crowd_rps && !s.driving ? 'on' : ''; b.disabled = !!s.driving; }
+    const d = $('drive');
+    d.className = s.driving ? 'on' : '';
+    d.textContent = s.driving ? `Stop max drive (now ${fmt(s.crowd_rps)} req/s)` : `Max drive: ${fmt(s.max_rps)} req/s`;
+    d.onclick = () => admin('/api/maxdrive', { on: s.driving ? '0' : '1' }, 'crowdMsg', s.driving ? 'max drive stopped' : 'max drive started');
+    $('driveMsg').textContent = s.driving ? 'consistent hashing; phones cannot switch policy until you stop' : 'switches to consistent hashing and ramps the crowd up';
+  }
+}
+tick();
+setInterval(tick, 1000);
+</script>
+</body>
+</html>

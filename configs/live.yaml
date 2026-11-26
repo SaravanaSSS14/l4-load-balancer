@@ -1,0 +1,55 @@
+# Classroom demo (scripts/live.sh, cmd/live). The sweep setup with region
+# delay and loss off, so nothing times out at random in front of the class,
+# plus a "classroom" region holding one address per student. The crowd
+# clients use the four usual regions.
+
+server:
+  id: lb
+  tcp_port: 9000
+  udp_port: 9001
+  http_port: 8080
+
+switch:
+  client_ip: 10.10.0.2
+  server_ip: 10.20.0.10        # the load balancer
+  tcp_loss_penalty: 200ms
+
+regions:
+  - { name: ap-south,     cidr: 10.10.1.0/24, clients: 20, delay: 0ms, jitter: 0ms, loss: 0.0 }
+  - { name: ap-southeast, cidr: 10.10.2.0/24, clients: 20, delay: 0ms, jitter: 0ms, loss: 0.0 }
+  - { name: eu-west,      cidr: 10.10.3.0/24, clients: 20, delay: 0ms, jitter: 0ms, loss: 0.0 }
+  - { name: us-east,      cidr: 10.10.4.0/24, clients: 20, delay: 0ms, jitter: 0ms, loss: 0.0 }
+  - { name: classroom,    cidr: 10.10.5.0/24, clients: 60, delay: 0ms, jitter: 0ms, loss: 0.0 }
+
+traffic:                       # cmd/live uses keys, zipf_alpha, timeout and seed
+  keys: 1000
+  zipf_alpha: 1.0
+  timeout: 2s
+  seed: 42
+
+lb:
+  policy: consistent           # starting policy; the class can switch it
+  health_interval: 200ms
+  dial_timeout: 200ms
+  virtual_nodes: 100
+  bound_epsilon: 0.25
+  backends:
+    - { id: backend-1, addr: 10.30.0.11 }
+    - { id: backend-2, addr: 10.30.0.12 }
+    - { id: backend-3, addr: 10.30.0.13 }
+    - { id: backend-4, addr: 10.30.0.14 }
+    - { id: backend-5, addr: 10.30.0.15 }
+    # 6-10 run too but start out of the pool (LB_REMOVED in scripts/live.sh);
+    # the presenter adds them from the projector page
+    - { id: backend-6, addr: 10.30.0.16 }
+    - { id: backend-7, addr: 10.30.0.17 }
+    - { id: backend-8, addr: 10.30.0.18 }
+    - { id: backend-9, addr: 10.30.0.19 }
+    - { id: backend-10, addr: 10.30.0.20 }
+
+backend:
+  workers: 2
+  cache_size: 24               # sessions per backend; 80 crowd clients plus the class
+  cache_key: client
+  hit_time: 1ms
+  miss_time: 8ms

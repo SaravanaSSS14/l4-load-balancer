@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>L4 load balancer · live</title>
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --line:#2a2f3a; --text:#e8eaf0; --dim:#9aa1b2; --accent:#4f8cff; --good:#3ecf8e; --bad:#ff6b6b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:480px; margin:0 auto; padding:20px 16px 40px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  .sub { color:var(--dim); font-size:14px; margin:0 0 18px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; margin-bottom:14px; }
+  label { display:block; color:var(--dim); font-size:14px; margin-bottom:6px; }
+  input, select { width:100%; font:inherit; color:var(--text); background:#0b0d11; border:1px solid var(--line); border-radius:10px; padding:12px; }
+  button { font:inherit; font-weight:600; border:0; border-radius:12px; padding:12px 16px; cursor:pointer; color:#fff; background:var(--accent); }
+  button:disabled { opacity:.55; cursor:default; }
+  #send { width:100%; font-size:22px; padding:22px; border-radius:16px; }
+  .row { display:flex; gap:10px; align-items:center; }
+  .row > * { flex:1; min-width:0; }
+  .row button { flex:0 0 auto; }
+  .toggle { display:flex; align-items:center; gap:10px; margin-top:12px; color:var(--dim); }
+  .toggle input { width:22px; height:22px; }
+  .stat { display:flex; justify-content:space-between; padding:4px 0; }
+  .stat b { font-variant-numeric:tabular-nums; }
+  .bars div { display:flex; align-items:center; gap:8px; font-size:14px; margin:5px 0; }
+  .bars span:first-child { width:78px; color:var(--dim); }
+  .bars i { display:block; height:12px; background:var(--accent); border-radius:6px; min-width:2px; }
+  .bars span:last-child { width:34px; text-align:right; font-variant-numeric:tabular-nums; }
+  .msg { min-height:20px; font-size:14px; color:var(--dim); margin-top:8px; }
+  .err { color:var(--bad); }
+  .pill { display:inline-block; padding:2px 10px; border-radius:99px; background:#24304a; color:#cfe0ff; font-weight:600; }
+  .hidden { display:none; }
+  a { color:var(--dim); }
+  .explain { font-size:15px; margin:6px 0 0; }
+  .explain p { margin:0 0 8px; }
+  .explain .exp { color:var(--dim); }
+  .explain .exp b { color:var(--text); }
+</style>
+</head>
+<body>
+<main>
+  <h1>L4 load balancer, live</h1>
+  <p class="sub">Every tap sends real TCP requests through our switch and load balancer to the backends.</p>
+
+  <section id="join" class="card">
+    <label for="name">Your name (shown on the screen)</label>
+    <div class="row">
+      <input id="name" maxlength="20" autocomplete="nickname" placeholder="e.g. Priya">
+      <button id="joinBtn">Join</button>
+    </div>
+    <div id="joinMsg" class="msg"></div>
+  </section>
+
+  <section id="app" class="hidden">
+    <div class="card">
+      <div class="stat"><span>Hi, <b id="me"></b></span><a href="#" id="change">change name</a></div>
+      <div class="stat"><span>Current policy</span><span class="pill" id="policy">…</span></div>
+      <p class="sub" id="policyBy" style="margin:4px 0 14px"></p>
+      <button id="send">Send requests</button>
+      <label class="toggle"><input type="checkbox" id="auto"> Keep sending, one burst a second</label>
+      <div id="sendMsg" class="msg"></div>
+    </div>
+
+    <div class="card">
+      <div class="stat"><span>Running now</span><span class="pill" id="nowName">…</span></div>
+      <div class="explain" id="nowExplain"></div>
+    </div>
+
+    <div class="card">
+      <div class="stat"><span>Your last burst</span><b id="lastPolicy"></b></div>
+      <div id="last" class="sub" style="margin:6px 0 8px">Nothing sent yet.</div>
+      <div class="bars" id="bars"></div>
+      <div id="spread" class="sub" style="margin:8px 0 0"></div>
+    </div>
+
+    <div class="card">
+      <div class="stat"><span>Requests you have sent</span><b id="total">0</b></div>
+      <div class="stat"><span>Rank in the room</span><b id="rank">–</b></div>
+      <div class="stat"><span>Your client address</span><b id="ip"></b></div>
+    </div>
+
+    <div class="card">
+      <label for="pick">Switch the policy for everyone</label>
+      <select id="pick"></select>
+      <div class="explain" id="pickDesc" style="margin:8px 0 12px"></div>
+      <button id="switch" style="width:100%">Switch policy</button>
+      <div id="switchMsg" class="msg"></div>
+    </div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let name = localStorage.getItem('lbname') || '';
+const preset = new URLSearchParams(location.search).get('name');
+let policies = [], busy = false, amplify = 100, current = '', device = { device: '', kind: '' };
+
+// Our best guess at the device, for the projector's leaderboard. iPhones do
+// not say which model they are, so the screen size picks the family.
+async function detectDevice() {
+  const ua = navigator.userAgent;
+  const w = Math.min(screen.width, screen.height), h = Math.max(screen.width, screen.height), dpr = window.devicePixelRatio || 1;
+  const browser = /EdgA?\/|EdgiOS/.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /SamsungBrowser/.test(ua) ? 'Samsung Internet'
+    : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /FxiOS|Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : '';
+  let kind = 'Other', dev = 'Unknown device';
+  if (/iPhone/.test(ua)) {
+    kind = 'iPhone';
+    const sizes = {
+      '320x568': 'iPhone SE (1st gen)', '375x667': 'iPhone SE / 8', '414x736': 'iPhone 8 Plus',
+      '375x812': 'iPhone X–13 mini', '390x844': 'iPhone 12–14', '428x926': 'iPhone 12–14 Plus/Max',
+      '393x852': 'iPhone 15 / 16', '430x932': 'iPhone 15 Plus / Pro Max', '402x874': 'iPhone 16 Pro / 17',
+      '440x956': 'iPhone 16/17 Pro Max', '420x912': 'iPhone Air',
+    };
+    const k = w + 'x' + h;
+    dev = k === '414x896' ? (dpr >= 3 ? 'iPhone 11 Pro Max / XS Max' : 'iPhone 11 / XR') : (sizes[k] || 'iPhone');
+  } else if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) {
+    kind = 'iPad'; dev = 'iPad';
+  } else if (/Android/.test(ua)) {
+    kind = 'Android';
+    let model = '';
+    try { if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) model = (await navigator.userAgentData.getHighEntropyValues(['model'])).model || ''; } catch (e) {}
+    if (!model) { const m = ua.match(/Android [\d.]+; ([^;)]+)/); if (m && m[1] !== 'K') model = m[1].replace(/ Build.*/, ''); }
+    const galaxy = { S: 'Galaxy S', A: 'Galaxy A', M: 'Galaxy M', F: 'Galaxy Z', N: 'Galaxy Note' };
+    if (/^SM-[SAMFN]/.test(model)) model = galaxy[model[3]] + ' (' + model + ')';
+    dev = model || 'Android phone';
+  } else if (/Macintosh/.test(ua)) { kind = 'Mac'; dev = 'Mac'; }
+  else if (/Windows/.test(ua)) { kind = 'Windows'; dev = 'Windows PC'; }
+  else if (/CrOS/.test(ua)) { kind = 'ChromeOS'; dev = 'Chromebook'; }
+  else if (/Linux/.test(ua)) { kind = 'Linux'; dev = 'Linux PC'; }
+  device = { device: browser ? dev + ' · ' + browser : dev, kind };
+}
+
+// the summary of one policy: what it does and what to expect
+function explain(node, p, extra) {
+  node.replaceChildren();
+  if (!p) return;
+  const a = document.createElement('p'); a.textContent = p.summary;
+  const b = document.createElement('p'); b.className = 'exp';
+  const t = document.createElement('b'); t.textContent = 'What to expect: '; b.append(t, p.expect);
+  node.append(a, b);
+  if (extra) { const c = document.createElement('p'); c.className = 'exp'; c.textContent = extra; node.append(c); }
+}
+
+async function post(path, data) {
+  const r = await fetch(path, { method: 'POST', body: new URLSearchParams(data) });
+  const text = await r.text();
+  if (!r.ok) throw new Error(text.trim() || r.statusText);
+  return JSON.parse(text);
+}
+
+async function join() {
+  const n = $('name').value.trim();
+  if (!n) { $('joinMsg').textContent = 'Enter a name first.'; return; }
+  try {
+    const j = await post('/api/join', { name: n, ...device });
+    name = j.name; localStorage.setItem('lbname', name);
+    show();
+  } catch (e) { $('joinMsg').textContent = e.message; $('joinMsg').className = 'msg err'; }
+}
+
+function show() {
+  $('join').classList.toggle('hidden', !!name);
+  $('app').classList.toggle('hidden', !name);
+  $('me').textContent = name;
+  if (name) refresh();
+}
+
+async function burst() {
+  if (busy) return;
+  busy = true; render();
+  try {
+    const r = await post('/api/burst', { name, ...device });
+    $('sendMsg').textContent = r.started ? `Sending ${amplify} requests…` : 'Still sending the last burst…';
+    $('sendMsg').className = 'msg';
+  } catch (e) { $('sendMsg').textContent = e.message; $('sendMsg').className = 'msg err'; busy = false; render(); }
+}
+
+function render() {
+  $('send').disabled = busy;
+  $('send').textContent = busy ? 'Sending…' : `Send ${amplify} requests`;
+}
+
+async function refresh() {
+  if (!name) return;
+  let m;
+  try {
+    const r = await fetch('/api/me?name=' + encodeURIComponent(name));
+    if (r.status === 404) { await post('/api/join', { name, ...device }); return; } // server restarted: join again
+    m = await r.json();
+  } catch (e) { return; }
+  amplify = m.amplify; busy = m.busy; render();
+  if (!busy && $('sendMsg').textContent.startsWith('Sending')) $('sendMsg').textContent = '';
+  $('policy').textContent = m.policy || '…';
+  $('policyBy').textContent = m.policy_by ? `set by ${m.policy_by}` : '';
+  $('total').textContent = m.sent.toLocaleString();
+  $('rank').textContent = `#${m.rank} of ${m.people}`;
+  $('ip').textContent = m.ip;
+  $('switch').disabled = !!m.locked;
+  if (m.locked) { $('switchMsg').textContent = 'Paused: the presenter is running max drive.'; $('switchMsg').className = 'msg'; }
+  else if ($('switchMsg').textContent.startsWith('Paused')) $('switchMsg').textContent = '';
+  if (!policies.length) {
+    policies = m.policies;
+    for (const p of policies) { const o = document.createElement('option'); o.value = p.name; o.textContent = p.name; $('pick').appendChild(o); }
+    $('pick').value = m.policy;
+  }
+  if (m.policy !== current) {
+    current = m.policy;
+    $('nowName').textContent = current || '…';
+    explain($('nowExplain'), policies.find(p => p.name === current));
+    describe();
+  }
+  const l = m.last;
+  if (l) {
+    $('lastPolicy').textContent = l.policy;
+    const hit = l.ok ? Math.round(100 * l.hits / l.ok) : 0;
+    $('last').textContent = `${l.ok}/${l.sent} OK · p50 ${l.p50_ms.toFixed(1)} ms · p99 ${l.p99_ms.toFixed(1)} ms · cache hits ${hit}%`;
+    const ids = Object.keys(l.backends).sort((a, b) => parseInt(a.split('-')[1]) - parseInt(b.split('-')[1]));
+    const max = Math.max(1, ...Object.values(l.backends));
+    $('bars').replaceChildren(...ids.map(id => {
+      const d = document.createElement('div'), a = document.createElement('span'), i = document.createElement('i'), c = document.createElement('span');
+      a.textContent = id; i.style.width = (160 * l.backends[id] / max) + 'px'; c.textContent = l.backends[id];
+      d.append(a, i, c); return d;
+    }));
+    $('spread').textContent = !ids.length ? '' : ids.length === 1
+      ? `All ${l.ok} went to ${ids[0]}: ${l.policy} kept you on one backend, so its cache knows you.`
+      : `Spread over ${ids.length} backends: each one has to warm its cache for you, so expect more misses.`;
+  }
+}
+
+function describe() {
+  const p = policies.find(p => p.name === $('pick').value);
+  explain($('pickDesc'), p, p && p.name === current ? 'This is the policy running now.' : '');
+}
+
+async function switchPolicy() {
+  try {
+    const r = await post('/api/policy', { name, policy: $('pick').value });
+    $('switchMsg').textContent = `Now running ${r.policy} for everyone.`; $('switchMsg').className = 'msg';
+    refresh();
+  } catch (e) { $('switchMsg').textContent = e.message; $('switchMsg').className = 'msg err'; }
+}
+
+$('joinBtn').onclick = join;
+$('name').onkeydown = e => { if (e.key === 'Enter') join(); };
+$('name').value = name;
+$('send').onclick = burst;
+$('pick').onchange = describe;
+$('switch').onclick = switchPolicy;
+$('change').onclick = e => { e.preventDefault(); name = ''; localStorage.removeItem('lbname'); $('auto').checked = false; show(); };
+setInterval(() => { if (name && $('auto').checked && !busy) burst(); }, 1000);
+setInterval(refresh, 1000);
+detectDevice().finally(() => { if (!name && preset) { $('name').value = preset; join(); } else show(); });
+</script>
+</body>
+</html>
