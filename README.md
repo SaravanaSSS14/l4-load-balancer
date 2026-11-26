@@ -2,6 +2,9 @@
 
 CS G525 Advanced Computer Networks, BITS Pilani, Sem I 2026–27 · Team 9 · Track C (systems)
 
+**For the review (26 Nov):** start with [`docs/team/MORNING_NOTE.md`](docs/team/MORNING_NOTE.md), then
+[`docs/team/FINAL_STUDY.md`](docs/team/FINAL_STUDY.md) and the one-page [flowchart](docs/team/Project_Flowchart.pdf).
+
 A layer‑4 load balancer written from scratch in Go, and a test bed to measure it. We compare eleven
 ways of picking a backend, in three families:
 
@@ -125,7 +128,7 @@ results/        run output (not committed)
   of round robin, because backends keep per-client state warm.
 - One failure in five moves ~77 % of clients under mod‑N hashing and ~18 % under consistent hashing or
   Maglev, as predicted from our own hash function; the LB notices a dead backend in ~230 ms and
-  afterwards sends it nothing (1 failure in 5.4 M requests).
+  afterwards sends it nothing (2 failures in 7.8 M requests).
 - A backend that slows down but stays healthy makes round robin lose 20 % of all requests; load‑aware
   policies route around it, and our latency‑aware sticky policy best of all.
 - With a target‑tracking autoscaler and the same traffic, round robin settled on 6.7 backends and the

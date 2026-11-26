@@ -10,5 +10,6 @@ mkdir -p "$out/a1.4"
 $py analysis/client_fairness.py results/sweep "$out" 1.0
 $py analysis/client_fairness.py results/sweep "$out/a1.4" 1.4
 $py analysis/gray_detector.py results "$out"
+$py analysis/gray_factor.py results "$out"
 $py analysis/damped.py results "$out"
 echo "extension tables and figures in $out/"

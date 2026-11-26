@@ -98,7 +98,7 @@ Hash = FNV‑1a + a splitmix64 finaliser (`hash64`, `policies.go:62`).
        RUN start 8 containers -> 45 s traffic (first 2 s dropped) -> stop -> files in one folder
 ```
 
-On top: gray failure (backend‑3 4× slower from 15 s, still healthy), load sweep (1,200 → 4,800 req/s), 10 backends, heavy hitter (one client = 30 %), regions (WAN delay/loss), ε sweep, 5‑minute validation runs. 583 runs and 37.9 M requests in all.
+On top: gray failure (backend‑3 4× slower from 15 s, still healthy), load sweep (1,200 → 4,800 req/s), 10 backends, heavy hitter (one client = 30 %), regions (WAN delay/loss), ε sweep, 5‑minute validation runs. 771 runs and 47.6 M requests in all.
 
 **Measures:** p50/p95/p99 (p99 = tail latency); Jain's fairness index per 1 s window (1 = perfectly even); cache hit rate; **remap fraction** per failure (share of clients whose backend changed — *forced* if their backend died, *needless* if it was still up); failed requests per crash; detection time; capacity = highest load with p99 < 100 ms and < 1 % failed.
 
@@ -114,9 +114,9 @@ On top: gray failure (backend‑3 4× slower from 15 s, still healthy), load swe
 | Jain: round robin / Maglev / consistent | 1.000 / 0.976 / 0.921 — Maglev is warm *and* even: the ring causes CH's imbalance |
 | Clients moved per failure: mod‑N / consistent / Maglev | **77 % / 18 % / 18 %** (predicted 79 / 19 / 22 %) |
 | … with 10 backends: mod‑N / consistent | 87 % / 9 % (predicted 89 / 10 %) |
-| LB notices a dead backend | **~230 ms** median (p95 ~312 ms), back up ~590 ms after restart |
+| LB notices a dead backend | **~230 ms** median (p95 ~308 ms), back up ~590 ms after restart |
 | Requests failing in that blind window | 0.67 % |
-| After it is marked down | **1 failure in 5.4 M requests; 0 served by the dead backend** |
+| After it is marked down | **2 failures in 7.8 M requests; 0 served by the dead backend** |
 | Requests lost per crash: hashing / round robin | **1.3 / 3.2** (cold backends have more queued) |
 | Moved back when the backend returns: consistent / sticky | **20 % / 0 %** |
 | p99 under churn every 5 s: round robin / consistent / Maglev / sticky | 91 / 11 / 8 / 9 ms |
@@ -176,7 +176,7 @@ Policy · backend · pool · **affinity** (same client → same backend) · **ba
 
 1. **Why the PROXY protocol?** The switch sits between client and LB; without the PROXY line the LB would see the switch's address and every client would hash the same.
 2. **How does the LB find out a backend died, and how fast?** Health check every 200 ms plus mark‑down on a failed dial; ~230 ms median after `docker stop`.
-3. **Does it keep sending to a dead backend?** No: after marking it down, 1 failure in 5.4 M requests and 0 served by it; all crash failures fall in the ~¼ s blind window (0.67 % of requests sent then).
+3. **Does it keep sending to a dead backend?** No: after marking it down, 2 failures in 7.8 M requests and 0 served by it; all crash failures fall in the ~¼ s blind window (0.68 % of requests sent then).
 4. **Why only 1/N move with consistent hashing?** Each backend owns arcs of the ring; removing one hands only its arcs to the next point clockwise; everyone else's arc is unchanged.
 5. **Why add a cache to the backends?** An echo server makes every policy equal; real servers keep per‑client state (sessions, TLS, user data). Per‑client because L4 can only see the client.
 6. **Why measure from the scheduled time?** Otherwise a slow system sends fewer requests and hides its delay (coordinated omission).
@@ -195,7 +195,7 @@ Policy · backend · pool · **affinity** (same client → same backend) · **ba
 19. **Why are failures timeouts, not resets?** A stopped container's network namespace disappears; no RST is sent, so in‑flight requests time out.
 20. **What would you do next?** Spill only where state is warm (with hysteresis), long‑lived connections, flapping and mixed‑size backends, an eBPF/XDP data path.
 21. **What's reproduced vs new?** §10.
-22. **What was the hardest bug?** A dozen in the inherited harness (11 fixed): e.g. the generator silently falling back to its own address when an alias was missing, which would have made every client one client; also a mid‑run NTP clock step we detect with `analysis/clock_check.py` (1 of 524 runs, latency unaffected).
+22. **What was the hardest bug?** A dozen in the inherited harness (11 fixed): e.g. the generator silently falling back to its own address when an alias was missing, which would have made every client one client; also a mid‑run NTP clock step we detect with `analysis/clock_check.py` (1 of 811 runs, latency unaffected).
 
 ## 13. Presenting — alternate, everyone knows everything
 
@@ -209,7 +209,7 @@ Change speaker every two slides (default — confirm at the run‑through): **A*
 | 5 | How we tested | Sweep → setting → trial → run; open loop; paired tests |
 | 6 | Demo | LB notices a dead backend by itself; ~20 % move, none needlessly |
 | 7 | R1 | Warm caches beat perfect balance, 4–7× |
-| 8 | R2 | 77 % vs 18 % moved; ~230 ms to notice; then 1 failure in 5.4 M |
+| 8 | R2 | 77 % vs 18 % moved; ~230 ms to notice; then 2 failures in 7.8 M |
 | 9 | R3 | RR loses 20 %; hashing doesn't react; latency‑aware sticky best |
 | 10 | R4 | 3,600 vs 1,200 req/s; spilling breaks early (loop) |
 | 11 | R5 | Autoscaled: round robin needs 6.7 backends, hashing ~3 |
@@ -254,6 +254,6 @@ Expect: tests `ok`; LB log `backend-2 is down (4 healthy)` about every 5 s; anal
 Kept apart from the frozen numbers; backup slides at the end of the deck. Why each: Learning Guide §10 (each follows from one of our results, is a small additive change, ran overnight).
 
 - **Slow servers at 2× and 8×.** Result 3 holds at every severity: round robin loses 20 %; consistent hashing never sheds and hits **816 ms at 8×**; sticky stays at **19 ms**, latency‑aware 16 ms.
-- **ML: a learned gray‑failure detector.** From LB‑visible signals (connection times, traffic share, relative to other backends), trained on our labelled fault injections: **33/33 runs** caught on an unseen policy within ~1 s vs **23/33** for a fixed 2× threshold; catches 8×, only 3/6 at 2× (needs data of that severity). Why not an LLM or learned routing: too slow / too much training.
+- **ML: a learned gray‑failure detector.** From LB‑visible signals (connection times, traffic share, relative to other backends), trained on our labelled fault injections: **55/55 runs** caught on an unseen policy within ~1 s vs **38/55** for a fixed 2× threshold; catches 8×, only 2–3/6 at 2× (needs data of that severity). Why not an LLM or learned routing: too slow / too much training.
 - **Per‑client fairness.** Hashing makes clients less equal (worst/median p99 up to 2.4×) but the slowest hashing client (≤ 19 ms) still beats round robin's median client (50 ms).
 - **Damped spilling (`stickydamp`).** With a spill budget (at most 1 client shed per backend per 100 ms), sticky holds **3,600 req/s** like consistent hashing (plain sticky 2,400): at that load 100 % hits and p99 **27 ms** vs 316 ms. It keeps ~0 % move‑back and slow‑server shedding. The feedback loop was the cause; damping breaks it. Cost: ~2 ms more at normal load.
