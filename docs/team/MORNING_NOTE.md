@@ -47,7 +47,7 @@ Deck (16 main + 13 backup slides), report (8 pages, no gaps), all notes and the 
 | Time | Do |
 |---|---|
 | 09:00 | `git pull`. Read FINAL_STUDY §1–9 and the flowchart. The laptop is free; no runs are going. |
-| 11:00 | Run‑through, changing speaker every two slides (A 1–2, B 3–4, C 5–6, A 7–8, B 9–10, C 11–12, A 13–14, B 15–17; ≈ 13:45 total). Go/no‑go on Nahush's cloud demo. |
+| 11:00 | Run‑through, changing speaker every two slides (A 1–2, B 3–4, C 5–6, A 7–8, B 9–10, C 11–12, A 13–14, B 15–17; ≈ 14:15 total, demo included). Go/no‑go on Nahush's cloud demo. |
 | by 12:00 | Upload `presentation/Final_L4_LoadBalancer_Team9.pptx` (or the PDF) to the class Drive folder; pick the slot. |
 | 12:00–14:30 | Study plan at the top of FINAL_STUDY.md; viva questions out loud (Presenter Guide §6, Q1–49). |
 | 14:15 | Demo check (from `l4-load-balancer/`): `source ../.venv/bin/activate`, `make test`, then `scripts/demo.sh` (~2 min, four policies side by side). Dry run at 10:45 passed. |

@@ -202,7 +202,7 @@ Policy · backend · pool · **affinity** (same client → same backend) · **ba
 
 ## 13. Presenting — alternate, everyone knows everything
 
-Change speaker every two slides (default — confirm at the run‑through): **A** 1–2 · **B** 3–4 · **C** 5–6 (demo) · **A** 7–8 · **B** 9–10 · **C** 11–12 · **A** 13–14 · **B** 15–17. Each slide's notes end with a hand‑off ("Next: …") — the next speaker starts from that sentence. If someone blanks, the next person continues from the hand‑off. Timing ≈ 13:45. The extended deck (20 slides: our four policies in detail, every check, all backup charts) only if asked.
+Change speaker every two slides (default — confirm at the run‑through): **A** 1–2 · **B** 3–4 · **C** 5–6 (demo) · **A** 7–8 · **B** 9–10 · **C** 11–12 · **A** 13–14 · **B** 15–17. Each slide's notes end with a hand‑off ("Next: …") — the next speaker starts from that sentence. If someone blanks, the next person continues from the hand‑off. Timing ≈ 14:15 (demo ≈ 2:15; the 3‑policy variant saves ~30 s). The extended deck (20 slides: our four policies in detail, every check, all backup charts) only if asked.
 
 | # | Slide | One line |
 |---|---|---|
@@ -210,7 +210,7 @@ Change speaker every two slides (default — confirm at the run‑through): **A*
 | 3 | What we built | 8 containers, 3 internal networks; 2 workers + 24‑client cache make the policy matter |
 | 4 | Eleven policies | Ignore the client, hash the client, hash and remember (ours) |
 | 5 | How we tested | Sweep → setting → trial → run; open loop; paired tests |
-| 6 | Demo | LB notices a dead backend by itself; ~20 % move, none needlessly |
+| 6 | Demo | Four policies, same traffic, a backend killed every 5 s: the LB notices each kill by itself; mod‑N moves ~78 %, consistent ~17 %, ours moves 0 % back |
 | 7 | R1 | Warm caches beat perfect balance, 4–7× |
 | 8 | R2 | 77 % vs 18 % moved; ~230 ms to notice; then 2 failures in 7.8 M |
 | 9 | R3 | RR loses 20 %; hashing doesn't react; latency‑aware sticky best |
