@@ -67,6 +67,12 @@ told and has to notice through its health checks. Everything the run produced en
 `<run_dir>`: the config, `gen.csv` (one row per request), `backend-N.csv`, `lb_events.csv`,
 `churn.csv`, the console output and the LB log.
 
+For the two-minute live comparison used in the review (four policies, a backend killed every 5 s):
+
+```sh
+scripts/demo.sh
+```
+
 To watch it live instead:
 
 ```sh
